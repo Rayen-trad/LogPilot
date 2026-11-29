@@ -4,9 +4,11 @@ logs.parsed -> dedup -> Drain template_id -> counts per (window, service, templa
             -> foreachBatch: EWMA baselines + rules -> Kafka metrics.windows / anomalies, Redis.
 
 Rules (README "Detection logic"):
-  zscore       count far above the key's EWMA baseline (after warm-up)
+  zscore       WARN/ERROR/FATAL count far above the key's EWMA baseline (after warm-up)
   new_template a WARN/ERROR/FATAL line matching no trained template (e.g. a faulty release)
   error_ratio  a service's ERROR share jumps well above its own baseline
+  fatal        any FATAL line (a crash logs once, so counts never reach the z-score minimum)
+Windows that raised an anomaly are not learned into the baseline.
 
 Counts are emitted in update mode, so a spike is flagged while its window is still open
 (detection delay ~ trigger interval, not window + watermark).
@@ -75,7 +77,9 @@ class Baseline:
     def observe(self, win, value, fill_gaps=True):
         """Record the running value of window `win`. False if the update is for an old window."""
         if self.win is None or win > self.win:
-            if self.win is not None:
+            # an anomalous window is not "normal": learning it would inflate mean/std, hiding the next
+            # identical failure and letting a long outage become the baseline (incident closes early)
+            if self.win is not None and self.alerted != self.win:
                 self._learn(self.value)
                 if fill_gaps:
                     for _ in range(min((win - self.win) // W - 1, MAX_GAP_FILL)):
@@ -121,7 +125,9 @@ class Detector:
             metrics.append(dict(window_start=iso(win), window_end=iso(win + W), service=svc, template_id=tid,
                                 template=row["template"], level=lvl, count=count,
                                 baseline_mean=round(b.mean, 3), baseline_std=round(b.std, 3), zscore=round(z, 2)))
-            if b.n >= WARMUP and count >= MIN_COUNT and z >= Z and b.alerted != win:
+            # INFO volume follows traffic, so only WARN/ERROR/FATAL spikes count (a week of shop traffic
+            # gave 13 z-score false positives on INFO counts, z 3.0-3.7, plus post-outage rebounds)
+            if lvl in ALERT_LEVELS and b.n >= WARMUP and count >= MIN_COUNT and z >= Z and b.alerted != win:
                 b.alerted = win
                 anomalies.append(self._anomaly("zscore", metrics[-1], now))
 
@@ -131,6 +137,10 @@ class Detector:
                     {"service": svc, "template": row["template"], "first_seen": iso(win)}))
             if tid.startswith("new-") and lvl in ALERT_LEVELS and self.r.sadd("templates:alerted", tid):
                 anomalies.append(self._anomaly("new_template", metrics[-1], now))
+            # a crashed process logs one FATAL line, far below MIN_COUNT: any FATAL is an anomaly
+            elif lvl == "FATAL" and b.alerted != win:
+                b.alerted = win
+                anomalies.append(self._anomaly("fatal", metrics[-1], now))
 
         for svc, win in touched:
             counts = self.windows[(svc, win)]

@@ -238,7 +238,7 @@ export const thunkActions = {
               dispatch(
                 actions.updateMessage({
                   id: conversationId,
-                  content: message.replace(/SOURCES:(.+)*/, ''),
+                  content: message.replace(/\**SOURCES\s*:\s*\**(.+)*/i, ''),
                 })
               )
             }
@@ -300,7 +300,7 @@ const parseSources = (
   message: string
 ) => {
   message = message.replaceAll("\"", "");
-  const match = message.match(/SOURCES:(.+)*/)
+  const match = message.match(/\**SOURCES\s*:\s*\**(.+)*/i)
   if (match && match[1]) {
     return match[1].split(',').map(element => {
       return element.trim();

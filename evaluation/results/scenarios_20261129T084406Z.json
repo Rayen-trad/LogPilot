@@ -1,0 +1,103 @@
+[
+ {
+  "scenario": "payment-outage",
+  "injected_at": "2026-11-29T08:44:07.865001+00:00",
+  "incident": "INC-0020",
+  "detection_delay_s": 10.0,
+  "incident_origin": "payments",
+  "incident_services": [
+   "api-gateway",
+   "orders",
+   "payments"
+  ],
+  "origin_ok": true,
+  "answer_names_origin": true,
+  "answer_names_cause": true,
+  "cited_chunks": 1,
+  "cited_log_lines": 1,
+  "cited_lines_in_es": 0,
+  "copilot_latency_s": 5.5,
+  "answer": "**What\u2019s broken right now**   - **Affected services:** `api-gateway`, `orders`, and `payments`.   - **When it started:** The first anomalous window began at **2026\u201111\u201129T08:44:00Z** and the incident was opened at **2026\u201111\u201129T08:44:16Z**.    **Cause & Origin**   - The **originating service** is **payments**.   - Payments generated error\u2011type anomalies (connection time\u2011outs and high error ratios) that propagated to its downstream services (`orders` and `api\u2011gateway`).    **Evidence**   - Incident record shows the probable origin as *payments* and lists the affected services: \u201cProbable origin: payments \u2026 Services affected: api-gateway, orders, payments.\u201d\u3010incident|INC-0020\u3011   - First anomalies per service all occur at **2026\u201111\u201129T08:44:00Z**:     - `payments`\u202fERROR\u202frule=zscore\u202fcount=15\u202fzscore=4.21\u202ftemplate \u201cConnection to provider timed out after <NUM> ms for order <NUM>\u201d\u3010incident|INC-0020\u3011     - `payments`\u202fERROR\u202frule=error_ratio\u202fcount=15\u202ferror_ratio=0.375\u3010incident|INC-0020\u3011     - `orders`\u202fERROR\u202frule=error_ratio\u202fcount=15\u202ferror_ratio=0.375 and `orders`\u202fERROR\u202frule=zscore\u202fcount=15\u202fzscore=14.97 (payment\u2011failed template)\u3010incident|INC-0020\u3011     - `api-gateway`\u202fERROR\u202frule=zscore\u202fcount=15\u202fzscore=4.21 (upstream orders returned error) and `api-gateway`\u202fERROR\u202frule=error_ratio\u202fcount=55\u202ferror_ratio=0.337\u3010incident|INC-0020\u3011  These logs show that the payments service is experiencing time\u2011out and error\u2011ratio anomalies, which then cause errors in orders and api\u2011gateway, confirming payments as the root cause.  **Summary**   - **Broken now:** checkout flow through `api-gateway` (and related order processing).   - **Cause:** Payments service time\u2011out and high error ratio.   - **Origin service:** `payments`.    SOURCES: incident|INC-0020",
+  "closed": true
+ },
+ {
+  "scenario": "db-slowdown",
+  "injected_at": "2026-11-29T08:48:10.873251+00:00",
+  "incident": "INC-0021",
+  "detection_delay_s": 12.0,
+  "incident_origin": "orders",
+  "incident_services": [
+   "api-gateway",
+   "orders"
+  ],
+  "origin_ok": true,
+  "answer_names_origin": true,
+  "answer_names_cause": true,
+  "cited_chunks": 1,
+  "cited_log_lines": 1,
+  "cited_lines_in_es": 0,
+  "copilot_latency_s": 2.1,
+  "answer": "**What\u2019s broken right now**   - The **orders** service is experiencing performance problems (slow queries and database time\u2011outs).   - Because api\u2011gateway calls orders, the **api\u2011gateway** service is also affected (slow upstream calls).  **Cause**   - At\u202f2026\u201111\u201129T08:48:00Z the orders service logged a WARN \u201cSlow query on orders table took\u202f<NUM>\u202fms\u201d (6 occurrences, z\u2011score\u202f6.0) and an ERROR \u201cDatabase query timed out after\u202f<NUM>\u202fms for order\u202f<NUM>\u201d (5 occurrences, z\u2011score\u202f5.0).   - The same minute the api\u2011gateway logged a WARN \u201cSlow upstream orders: GET\u202f/checkout took\u202f<NUM>\u202fms\u201d (10 occurrences, z\u2011score\u202f9.9).  **Origin service**   - The incident\u2019s probable origin is the **orders** service, as identified by the detection engine.  **Timeline**   - First anomalous window:\u202f2026\u201111\u201129T08:48:00Z   - Incident opened:\u202f2026\u201111\u201129T08:48:21Z and is still ongoing.  **Evidence**   - \u201c2026\u201111\u201129T08:48:00Z orders WARN \u2026 template\u202f\u2018Slow query on orders table took <NUM> ms\u2019\u201d   - \u201c2026\u201111\u201129T08:48:00Z orders ERROR \u2026 template\u202f\u2018Database query timed out after <NUM> ms for order <NUM>\u2019\u201d   - \u201c2026\u201111\u201129T08:48:00Z api\u2011gateway WARN \u2026 template\u202f\u2018Slow upstream orders: GET /checkout took <NUM> ms\u2019\u201d   - Incident record lists probable origin\u202f=\u202forders and affected services\u202f=\u202fapi\u2011gateway, orders.  SOURCES: incident|INC-0021",
+  "closed": true
+ },
+ {
+  "scenario": "memory-leak",
+  "injected_at": "2026-11-29T08:51:31.647907+00:00",
+  "incident": "INC-0022",
+  "detection_delay_s": 65.5,
+  "incident_origin": "inventory",
+  "incident_services": [
+   "inventory"
+  ],
+  "origin_ok": true,
+  "answer_names_origin": true,
+  "answer_names_cause": true,
+  "cited_chunks": 1,
+  "cited_log_lines": 1,
+  "cited_lines_in_es": 0,
+  "copilot_latency_s": 1.9,
+  "answer": "**What\u2019s broken right now**   - The **inventory** service is currently anomalous.  **When it started**   - First anomalous window: **2026\u201111\u201129T08:52:00Z** (incident opened at 2026\u201111\u201129T08:52:36Z) and it is still ongoing.  **Impact**   - The inventory service is affected (its health flag is down).  **Probable cause & origin**   - **Cause:** A **new\u2011template** rule fired because heap usage spiked \u2013\u202f12 WARN logs matched the template \u201cHeap usage at \\<NUM\\>% of \\<NUM\\>\u202fMB\u201d with a z\u2011score of\u202f12.0.   - **Origin service:** **inventory** (the incident record lists inventory as the probable origin).  **Evidence**   - \u201cIncident INC\u20110022 is open. Probable origin: **inventory** \u2026 Services affected: **inventory**.\u201d   - \u201cFirst anomalous window 2026\u201111\u201129T08:52:00Z \u2026 Anomalies: **2026\u201111\u201129T08:52:00Z inventory WARN rule=new_template count=12 zscore=12.0 template \"Heap usage at <NUM>% of <NUM> MB\"**.\u201d  SOURCES: incident|INC-0022",
+  "closed": true
+ },
+ {
+  "scenario": "service-crash",
+  "injected_at": "2026-11-29T08:55:40.091217+00:00",
+  "incident": "INC-0023",
+  "detection_delay_s": 12.0,
+  "incident_origin": "orders",
+  "incident_services": [
+   "api-gateway",
+   "orders"
+  ],
+  "origin_ok": true,
+  "answer_names_origin": true,
+  "answer_names_cause": true,
+  "cited_chunks": 2,
+  "cited_log_lines": 1,
+  "cited_lines_in_es": 0,
+  "copilot_latency_s": 2.3,
+  "answer": "**What\u2019s broken right now**   - The **api\u2011gateway** and **orders** services are currently showing error spikes.    **Cause**   - The orders service emitted a new\u202fFATAL log line\u202f\u201cUnhandled exception in request worker, shutting down\u201d (2 occurrences) \u2013 a template that had never been seen before. This triggered the *new_template* rule and caused the api\u2011gateway to report \u201cUpstream orders unreachable for GET /checkout\u201d and a high error\u2011ratio.    **Origin service**   - The probable origin is the **orders** service (its own dependencies were healthy, while api\u2011gateway depends on it).    **When it started**   - First anomalous window: **2026\u201111\u201129T08:55:00Z** (orders FATAL and api\u2011gateway ERROR).   - Incident opened: **2026\u201111\u201129T08:55:50Z** and is still ongoing.    **Evidence**   - Incident record shows the origin and affected services: \u201cProbable origin: orders \u2026 Services affected: api\u2011gateway, orders. First anomalous window 2026\u201111\u201129T08:55:00Z\u201d\u3010incident|INC-0023\u3011.   - Orders anomaly: \u201c2026\u201111\u201129T08:55:00Z orders **FATAL** rule=new_template count=2 \u2026 template\u202f\u2018Unhandled exception in request worker, shutting down\u2019\u201d\u3010incident|INC-0023\u3011.   - Api\u2011gateway anomalies: \u201c2026\u201111\u201129T08:55:00Z api\u2011gateway **ERROR** rule=zscore \u2026 template\u202f\u2018Upstream orders unreachable for GET /checkout\u2019\u201d and \u201c2026\u201111\u201129T08:56:00Z api\u2011gateway **ERROR** rule=error_ratio \u2026\u201d\u3010incident|INC-0023\u3011.   - The new fatal template is confirmed as never\u2011seen before: \u201cTemplate \u2026 \u2018Unhandled exception in request worker, shutting down\u2019. First seen 2026\u201111\u201129T08:55:00Z\u201d\u3010template|new-orders-983b1c2d3e\u3011.    **Bottom line** \u2013 The orders service is the origin of a new fatal exception that is currently breaking both orders and the api\u2011gateway.    SOURCES: incident|INC-0023, template|new-orders-983b1c2d3e",
+  "closed": true
+ },
+ {
+  "scenario": "faulty-release",
+  "injected_at": "2026-11-29T08:59:42.220132+00:00",
+  "incident": "INC-0024",
+  "detection_delay_s": 10.0,
+  "incident_origin": "inventory",
+  "incident_services": [
+   "api-gateway",
+   "inventory",
+   "orders"
+  ],
+  "origin_ok": true,
+  "answer_names_origin": true,
+  "answer_names_cause": true,
+  "cited_chunks": 1,
+  "cited_log_lines": 1,
+  "cited_lines_in_es": 0,
+  "copilot_latency_s": 2.4,
+  "answer": "**What\u2019s broken right now**   - The\u202f*api\u2011gateway*, *inventory* and *orders* services are currently experiencing error\u2011rate anomalies.    **When it started**   - The first anomalous window began at **2026\u201111\u201129T08:59:00Z** and the incident was opened at **2026\u201111\u201129T08:59:50Z**; it is still ongoing.    **Probable cause & origin**   - The probable origin is the **inventory** service. Its own logs show a new\u2011template error and a high error\u2011ratio:      * \u201cinventory\u202fERROR\u202frule=new_template\u202fcount=11\u202fzscore=11.0\u202ftemplate\u202f\u2018NullPointerException in StockService.reserve (StockService.java:<NUM>)\u2019\u201d (2026\u201111\u201129T08:59:00Z)     * \u201cinventory\u202fERROR\u202frule=error_ratio\u202fcount=10\u202ferror_ratio=0.4\u201d (2026\u201111\u201129T09:00:00Z)    - These inventory failures cascade to *orders* (stock\u2011reservation errors) and then to *api\u2011gateway*:      * \u201corders\u202fERROR\u202frule=zscore\u202fcount=13\u202fzscore=12.97\u202ftemplate\u202f\u2018Stock reservation failed for order <NUM>: inventory returned <NUM>\u2019\u201d (2026\u201111\u201129T08:59:00Z)     * \u201corders\u202fERROR\u202frule=error_ratio\u202fcount=11\u202ferror_ratio=0.647\u201d (2026\u201111\u201129T09:00:00Z)     * \u201capi\u2011gateway\u202fERROR\u202frule=error_ratio\u202fcount=10\u202ferror_ratio=0.4\u201d (2026\u201111\u201129T09:00:00Z)    **Impact**   - Errors in inventory cause order\u2011processing failures (stock reservation) and surface as errors in the API gateway, affecting any client calls that pass through the gateway.  **Evidence**   - Incident record states \u201cProbable origin: inventory\u201d and lists the affected services and timestamps.   - Specific anomaly log lines (shown above) document the error types, counts, and timestamps for inventory, orders, and api\u2011gateway.  ---  SOURCES: incident|INC-0024",
+  "closed": true
+ }
+]

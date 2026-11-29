@@ -1,0 +1,31 @@
+{
+  "template": {
+    "settings": {
+      "number_of_shards": 1,
+      "number_of_replicas": 0,
+      "analysis": {
+        "analyzer": {
+          "log_text": { "type": "custom", "tokenizer": "standard", "filter": ["lowercase", "stop"] }
+        }
+      }
+    },
+    "mappings": {
+      "dynamic": false,
+      "properties": {
+        "chunk_id":    { "type": "keyword" },
+        "chunk_type":  { "type": "keyword" },
+        "service":     { "type": "keyword" },
+        "services":    { "type": "keyword" },
+        "level":       { "type": "keyword" },
+        "template_id": { "type": "keyword" },
+        "incident_id": { "type": "keyword" },
+        "count":       { "type": "long" },
+        "text":        { "type": "text", "analyzer": "log_text" },
+        "embedding":   { "type": "dense_vector", "dims": 384, "index": true, "similarity": "cosine" },
+        "time_start":  { "type": "date" },
+        "time_end":    { "type": "date" },
+        "doc_ids":     { "type": "keyword", "index": false }
+      }
+    }
+  }
+}

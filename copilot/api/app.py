@@ -2,12 +2,13 @@ import os
 import sys
 from uuid import uuid4
 
-from chat import ask_question
+from chat import ask_question, recent_incidents
 from flask import Flask, Response, jsonify, request
 from flask_cors import CORS
 
 app = Flask(__name__, static_folder="../frontend/build", static_url_path="/")
 CORS(app)
+app.logger.setLevel("INFO")  # LogPilot: answer / cache-hit timings in `docker logs logpilot-copilot`
 
 
 @app.route("/")
@@ -24,6 +25,11 @@ def api_chat():
 
     session_id = request.args.get("session_id", str(uuid4()))
     return Response(ask_question(question, session_id), mimetype="text/event-stream")
+
+
+@app.route("/api/incidents")
+def api_incidents():
+    return jsonify(recent_incidents())
 
 
 @app.cli.command()

@@ -117,7 +117,7 @@ def payments(path, q, f):
 def inventory(path, q, f):
     global release
     if "memory-leak" in f:
-        heap = 60 + (time.time() - f["memory-leak"]) / 3  # +20 points per minute
+        heap = 70 + (time.time() - f["memory-leak"]) / 3  # +20 points/min: warnings from 30 s, crash at 90 s
         if heap >= 100:
             r.set("chaos:memory-leak", time.time(), xx=True)  # restart with a fresh heap, then leak again
             crash("MemoryError: heap exhausted at 512 MB, process exiting")

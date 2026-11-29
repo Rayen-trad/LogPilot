@@ -1,0 +1,101 @@
+[
+ {
+  "scenario": "payment-outage",
+  "injected_at": "2026-11-29T09:04:01.253943+00:00",
+  "incident": "INC-0025",
+  "detection_delay_s": 12.0,
+  "incident_origin": "payments",
+  "incident_services": [
+   "api-gateway",
+   "orders",
+   "payments"
+  ],
+  "origin_ok": true,
+  "answer_names_origin": true,
+  "answer_names_cause": true,
+  "cited_chunks": 4,
+  "cited_log_lines": 15,
+  "cited_lines_in_es": 15,
+  "copilot_latency_s": 4.9,
+  "answer": "**What is broken right now**   The checkout path is failing:    * **api\u2011gateway** is returning \u201cGET /checkout failed: upstream orders returned 503\u201d (191\u202fERROR lines at\u202f2026\u201111\u201129T09:04\u202fUTC)\u3010digest|api-gateway|new-api-gateway-c9e841faad|ERROR|2026-11-29T09:04:00Z\u3011.   * **orders** is logging \u201cPayment failed for order \u2026: payments returned 503\u201d (193\u202fERROR lines at\u202f2026\u201111\u201129T09:04\u202fUTC)\u3010digest|orders|new-orders-7bea3c3ba7|ERROR|2026-11-29T09:04:00Z\u3011.   * **payments** is reporting \u201cConnection to provider timed out after \u2026 ms for order \u2026\u201d (191\u202fERROR lines at\u202f2026\u201111\u201129T09:04\u202fUTC)\u3010digest|payments|new-payments-c988aa1781|ERROR|2026-11-29T09:04:00Z\u3011.  **What caused it**   The root symptom is a massive timeout in the **payments** service when contacting its external provider:  ``` 2026-11-29T09:04:01.000Z Connection to provider timed out after 5000 ms for order 260159 2026-11-29T09:04:01.000Z Connection to provider timed out after 5000 ms for order 367479 ... ``` These timeout messages (191\u202fERROR logs) triggered the error\u2011ratio and z\u2011score anomaly rules for payments\u3010incident|INC-0025\u3011.  Because orders depend on payments, the timeouts cause order\u2011level \u201cpayment failed\u201d errors, which then propagate up to api\u2011gateway as 503 responses.  **Which service is the origin**   The incident record identifies **payments** as the probable origin\u3010incident|INC-0025\u3011, and the first anomalies for payments, orders, and api\u2011gateway all start at the same minute (2026\u201111\u201129T09:04:00\u202fZ).  **When it started & impact**   *Start*: 2026\u201111\u201129T09:04:00\u202fZ (first anomalous window)\u3010incident|INC-0025\u3011.   *Impact*: Affects the checkout flow for customers\u2014api\u2011gateway returns 503, orders cannot complete payments, and the payments service cannot reach its provider.  ---  **SOURCES:** incident|INC-0025, digest|orders|new-orders-7bea3c3ba7|ERROR|2026-11-29T09:04:00Z, digest|payments|new-payments-c988aa1781|ERROR|2026-11-29T09:04:00Z, digest|api-gateway|new-api-gateway-c9e841faad|ERROR|2026-11-29T09:04:00Z",
+  "closed": true
+ },
+ {
+  "scenario": "db-slowdown",
+  "injected_at": "2026-11-29T09:08:12.878390+00:00",
+  "incident": "INC-0026",
+  "detection_delay_s": 30.8,
+  "incident_origin": "api-gateway",
+  "incident_services": [
+   "api-gateway"
+  ],
+  "origin_ok": false,
+  "answer_names_origin": true,
+  "answer_names_cause": true,
+  "cited_chunks": 3,
+  "cited_log_lines": 10,
+  "cited_lines_in_es": 10,
+  "copilot_latency_s": 2.8,
+  "answer": "**What happened**   The API\u2011gateway is reporting a surge of slow\u2011response and failure messages when calling the *orders* service for the checkout endpoint.  **When**   The first anomalous window began at **2026\u201111\u201129T09:08:00Z** and the incident remains open.  **Impact**   Only the **api\u2011gateway** service is listed as affected. Clients that hit the checkout API are seeing delayed responses and HTTP\u202f500 errors propagated from the upstream *orders* service.  **Probable origin**   The active incident record identifies **api\u2011gateway** itself as the probable origin (its own dependencies were healthy, but it is the service where the anomaly was first detected).  **Evidence**    * Incident record:     *\u201cProbable origin: api-gateway \u2026 Services affected: api-gateway. First anomalous window 2026\u201111\u201129T09:08:00Z \u2026 First anomaly per service: api-gateway at 2026\u201111\u201129T09:08:00Z.\u201d*\u3010incident|INC-0026\u3011  * WARN logs from api\u2011gateway (slow upstream):     *\u201c50 WARN log lines of template\u202f\u2018Slow upstream orders: GET /checkout took <NUM> ms\u2019 \u2026 Example: 2026\u201111\u201129T09:08:16.000Z\u202fSlow upstream orders: GET /checkout took 2075\u202fms \u2026 2026\u201111\u201129T09:08:15.000Z\u202fSlow upstream orders: GET /checkout took 1857\u202fms.\u201d*\u3010digest|api-gateway|new-api-gateway-3abb0e26e3|WARN|2026-11-29T09:08:00Z\u3011  * ERROR logs from api\u2011gateway (upstream failure):     *\u201c29 ERROR log lines of template\u202f\u2018GET /checkout failed: upstream orders returned <NUM>\u2019 \u2026 Example: 2026\u201111\u201129T09:08:17.000Z\u202fGET /checkout failed: upstream orders returned 500 \u2026 2026\u201111\u201129T09:08:23.000Z\u202fGET /checkout failed: upstream orders returned 500.\u201d*\u3010digest|api-gateway|new-api-gateway-c9e841faad|ERROR|2026-11-29T09:08:00Z\u3011  These logs show a high count of slow\u2011response warnings and upstream 500 errors exactly at the start of the incident, confirming that the api\u2011gateway is currently broken due to problematic calls to the orders service.  ---  SOURCES: incident|INC-0026, digest|api-gateway|new-api-gateway-3abb0e26e3|WARN|2026-11-29T09:08:00Z, digest|api-gateway|new-api-gateway-c9e841faad|ERROR|2026-11-29T09:08:00Z",
+  "closed": true
+ },
+ {
+  "scenario": "memory-leak",
+  "injected_at": "2026-11-29T09:11:47.438696+00:00",
+  "incident": "INC-0027",
+  "detection_delay_s": 115.3,
+  "incident_origin": "inventory",
+  "incident_services": [
+   "api-gateway",
+   "inventory"
+  ],
+  "origin_ok": true,
+  "answer_names_origin": true,
+  "answer_names_cause": true,
+  "cited_chunks": 1,
+  "cited_log_lines": 0,
+  "cited_lines_in_es": 0,
+  "copilot_latency_s": 2.3,
+  "answer": "**What\u2019s broken right now**   - The **inventory** service is failing (heap exhausted) and this is cascading to the **api\u2011gateway**, which can no longer reach inventory for product requests.  **Cause**   - At\u202f2026\u201111\u201129\u202f09:13\u202fUTC the inventory process logged a fatal memory error:     `MemoryError: heap exhausted at 512\u202fMB, process exiting`\u3010digest|inventory|new-inventory-ac757fcf35|FATAL\u3011.   - At the same minute inventory also emitted a flood of WARN lines about high heap usage:     `Heap usage at 84% of 512\u202fMB` (365 lines)\u3010digest|inventory|new-inventory-6cf5fd1636|WARN\u3011.   - Because inventory went down, api\u2011gateway recorded errors such as:     `Upstream inventory unreachable for GET /products` (16 lines)\u3010digest|api-gateway|new-api-gateway-2571df1a1c|ERROR\u3011.  **Origin service**   - The incident record identifies **inventory** as the probable origin: \u201cProbable origin: inventory (the anomalous service whose own dependencies were healthy\u2026)\u201d\u3010incident|INC-0027\u3011.  **When it started / impact**   - First anomalous window: **2026\u201111\u201129T09:13:00\u202fZ**.   - Affected services: **inventory** (heap exhaustion) and **api\u2011gateway** (upstream\u2011unreachable errors)\u3010incident|INC-0027\u3011.  **Summary**   - Inventory ran out of heap memory, crashed, and caused downstream API calls to fail, breaking product\u2011lookup functionality for clients.  SOURCES: incident|INC-0027, digest|inventory|new-inventory-6cf5fd1636|WARN, digest|inventory|new-inventory-ac757fcf35|FATAL, digest|api-gateway|new-api-gateway-2571df1a1c|ERROR",
+  "closed": true
+ },
+ {
+  "scenario": "service-crash",
+  "injected_at": "2026-11-29T09:17:06.472070+00:00",
+  "incident": "INC-0028",
+  "detection_delay_s": 24.8,
+  "incident_origin": "api-gateway",
+  "incident_services": [
+   "api-gateway"
+  ],
+  "origin_ok": false,
+  "answer_names_origin": true,
+  "answer_names_cause": true,
+  "cited_chunks": 3,
+  "cited_log_lines": 10,
+  "cited_lines_in_es": 10,
+  "copilot_latency_s": 2.3,
+  "answer": "**What is broken right now**   The\u202f**api\u2011gateway** service is currently generating a large number of ERROR logs because it cannot reach its downstream\u202f**orders** service for checkout requests.  **Cause**   The error template \u201c*Upstream orders unreachable for GET /checkout*\u201d is firing repeatedly (z\u2011score\u202f=\u202f3.13 and a high error\u2011ratio). This indicates that the gateway\u2019s calls to the\u202forders\u202fservice are failing.  **Origin service**   The active incident record identifies **api\u2011gateway** itself as the probable origin of the problem.  **When it started**   The first anomalous window began at **2026\u201111\u201129T09:17:00Z** (incident opened 2026\u201111\u201129T09:17:31Z) and the issue is still ongoing.  **What is affected**   Only the **api\u2011gateway** service is listed as affected in the incident.  **Evidence**    - Incident\u202fINC\u20110028 states: \u201cProbable origin: **api\u2011gateway** \u2026 Services affected: **api\u2011gateway** \u2026 First anomalous window 2026\u201111\u201129T09:17:00Z\u201d\u3010incident|INC-0028\u3011.   - At 09:17\u202fUTC the gateway logged 92 ERROR lines of the template \u201cUpstream orders unreachable for GET /checkout\u201d (example lines at 09:17:06, 09:17:07, \u2026)\u3010digest|api-gateway|new-api-gateway-74f868a6d7|ERROR|2026-11-29T09:17:00Z\u3011.   - At 09:18\u202fUTC it continued with 18 more ERROR lines of the same template (example lines at 09:18:00, 09:18:02)\u3010digest|api-gateway|new-api-gateway-74f868a6d7|ERROR|2026-11-29T09:18:00Z\u3011.    These logs match the anomalies reported (error\u2011ratio\u202f=\u202f0.349, 0.565; z\u2011score\u202f=\u202f3.13) in the incident record. No other services are reported as anomalous.  **Bottom line** \u2013 The api\u2011gateway is broken right now because it cannot reach the orders service for checkout calls; the origin of the incident is the api\u2011gateway itself, starting at 2026\u201111\u201129T09:17:00Z and currently affecting only the api\u2011gateway service.    SOURCES: incident|INC-0028, digest|api-gateway|new-api-gateway-74f868a6d7|ERROR|2026-11-29T09:17:00Z, digest|api-gateway|new-api-gateway-74f868a6d7|ERROR|2026-11-29T09:18:00Z",
+  "closed": true
+ },
+ {
+  "scenario": "faulty-release",
+  "injected_at": "2026-11-29T09:22:18.468099+00:00",
+  "incident": "INC-0029",
+  "detection_delay_s": 18.0,
+  "incident_origin": "inventory",
+  "incident_services": [
+   "inventory",
+   "orders"
+  ],
+  "origin_ok": true,
+  "answer_names_origin": true,
+  "answer_names_cause": true,
+  "cited_chunks": 3,
+  "cited_log_lines": 10,
+  "cited_lines_in_es": 10,
+  "copilot_latency_s": 2.5,
+  "answer": "**What is broken right now**   The platform is experiencing a live failure that began at **2026\u201111\u201129\u202f09:22:00\u202fUTC**.    **Origin service**   - **inventory** \u2013 identified as the probable origin in the active incident record.    **Cause**   - The inventory service is throwing a **NullPointerException** in `StockService.reserve` (line\u202f142).     - Example log: `NullPointerException in StockService.reserve (StockService.java:142)`\u3010digest|inventory|new-inventory-517665909d|ERROR|2026-11-29T09:22:00Z\u3011.   - This exception propagates to the orders service, which logs \u201cStock reservation failed\u201d for many orders.     - Example log: `Stock reservation failed for order 620151: inventory returned 500`\u3010digest|orders|new-orders-d70fd66d6f|ERROR|2026-11-29T09:22:00Z\u3011.    **What is affected**   - **inventory** (the source of the exception).   - **orders** (receiving the failed stock\u2011reservation errors).    **Evidence**   - Active incident\u202fINC\u20110029 lists inventory as the probable origin and records the first anomalous window at 09:22\u202fUTC, affecting inventory and orders\u3010incident|INC-0029\u3011.   - The error logs from both services at that minute confirm the NullPointerException in inventory and the consequent reservation\u2011failed messages in orders\u3010digest|inventory|new-inventory-517665909d|ERROR|2026-11-29T09:22:00Z\u3011\u3010digest|orders|new-orders-d70fd66d6f|ERROR|2026-11-29T09:22:00Z\u3011.    **Summary**   A NullPointerException in the **inventory** service\u2019s `StockService.reserve` method started at\u202f09:22\u202fUTC, causing stock\u2011reservation failures in the **orders** service and resulting in the current outage.  SOURCES: incident|INC-0029, digest|orders|new-orders-d70fd66d6f|ERROR|2026-11-29T09:22:00Z, digest|inventory|new-inventory-517665909d|ERROR|2026-11-29T09:22:00Z",
+  "closed": true
+ }
+]

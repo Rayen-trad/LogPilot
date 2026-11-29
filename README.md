@@ -142,6 +142,15 @@ HDFS block-level accuracy (writes `evaluation/results/hdfs_accuracy.csv`):
 docker compose run --rm spark spark-submit --master "local[4]" /app/batch/evaluate_hdfs.py
 ```
 
+### 5. Ask the Copilot
+Open [http://localhost:4000](http://localhost:4000) and ask, for example, *"Why are checkouts failing in the last 15 minutes?"*, or click **Summarize INC-xxxx** for a postmortem.
+The `rag-indexer` service turns `logs.parsed` and `incidents.events` into `rag-chunks-*` (per-minute log digests, incident records, template catalog, MiniLM vectors); the copilot runs hybrid BM25 + kNN search over them, always adds the open incidents from Redis, and caches answers semantically in Redis for 5 minutes.
+
+End-to-end check of all five scenarios (detection delay, origin, copilot answer and citations; writes `evaluation/results/scenarios_*.json`):
+```bash
+docker compose run --rm --no-deps -v ./evaluation:/eval api-gateway python /eval/run_scenarios.py
+```
+
 ---
 
 ## 🧪 Failure Scenarios & Chaos Testing
@@ -166,6 +175,42 @@ The incident manager groups anomalies on dependent services into one incident (`
 
 ---
 
+## ✅ Results So Far
+
+Measured on a single laptop (Docker Desktop, full profile). Week 9 will repeat these with more runs and add the throughput, scaling and fault-tolerance tests.
+
+| Milestone | Check | Result |
+| :--- | :--- | :--- |
+| M1: ingestion | Replayed lines → `logs-*`, replayed twice | 6,000 / 6,000 documents, no duplicates (deterministic document IDs) |
+| M1: ingestion | Freshness, log line → searchable in Elasticsearch | ~1.4 s |
+| M1: copilot over raw logs | SSH invalid-user question | Answered; every cited IP found in Elasticsearch |
+| Weeks 4–5: detection | HDFS block-level anomaly detection (PCA on template counts) | P = 0.975, R = 0.637, F1 = 0.770 (published baseline: 0.98 / 0.67 / 0.79) |
+| Weeks 4–5: detection | Drain templates on HDFS | 33 mined vs 29 ground truth |
+| Week 6: incidents | `payment-outage` → exactly one incident, origin `payments` | Passed: opened 5 s after injection, closed after `clear` |
+| M2: RAG copilot | All 5 chaos scenarios end to end (`run_scenarios.py`) | 5 / 5 right origin, 5 / 5 right cause, all cited log lines exist in Elasticsearch |
+
+M2 run in detail ([`scenarios_20261129T095027Z.json`](evaluation/results/scenarios_20261129T095027Z.json)):
+
+| Scenario | Detection delay | Incident origin | Cited log lines found in ES | Copilot answer time |
+| :--- | :--- | :--- | :--- | :--- |
+| `payment-outage` | 18.8 s | `payments` ✓ | 15 / 15 | 5.2 s |
+| `db-slowdown` | 18.8 s | `orders` ✓ | 30 / 30 | 3.1 s |
+| `memory-leak` | 59.6 s | `inventory` ✓ | cites the WARN/FATAL digests | 2.6 s |
+| `service-crash` | 6.0 s | `orders` ✓ | 10 / 10 | 36.9 s (one outlier) |
+| `faulty-release` | 16.8 s | `inventory` ✓ | 30 / 30 | 3.5 s |
+
+Semantic cache: a repeated or reworded question is answered in ~0.6 s instead of ~3–15 s.
+
+Issues found by the M2 runs and fixed:
+- The $z$-score rule fired on normal INFO volume changes (~13 false incidents over a week of traffic); it now only applies to WARN, ERROR and FATAL lines.
+- Anomalous windows were learned into the EWMA baseline, which hid repeats of the same failure; they are now excluded.
+- A crashing service writes a single FATAL line, too few for any rule, so the gateway was blamed; any FATAL line is now an anomaly.
+- The LLM truncated long chunk IDs in citations; chunks now get short names such as `payments ERROR 11-29 09:50`.
+
+Deviations from the proposal: Groq retired its Llama chat models, so the copilot uses `openai/gpt-oss-120b` on Groq. MiniLM runs through fastembed (same all-MiniLM-L6-v2 model, ONNX) instead of PyTorch sentence-transformers. BM25 and kNN results are fused client-side with reciprocal rank fusion.
+
+---
+
 ## 📊 Evaluation & Verification Targets
 
 The project is evaluated along the following quantitative dimensions:
@@ -186,7 +231,7 @@ The project is evaluated along the following quantitative dimensions:
 - [x] **Weeks 2 & 3 (Oct 19 - Nov 1)**: Filebeat shipping, Logstash grok parsing pipelines, index mappings, initial Kibana dashboard. **(M1)**
 - [x] **Weeks 4 & 5 (Nov 2 - 15)**: Spark Structured Streaming detection, Drain template miner, windowed $z$-scores, HDFS benchmark.
 - [x] **Week 6 (Nov 16 - 22)**: Microservices shop, Locust load generator, chaos injection, Incident Manager.
-- [ ] **Weeks 7 & 8 (Nov 23 - Dec 6)**: RAG Indexer, embeddings, LangChain RAG pipeline, semantic cache, React chat UI. **(M2)**
+- [x] **Weeks 7 & 8 (Nov 23 - Dec 6)**: RAG Indexer, embeddings, LangChain RAG pipeline, semantic cache, React chat UI. **(M2, passed Nov 29)**
 - [ ] **Week 9 (Dec 7 - 13)**: Throughput, freshness, scalability, and copilot evaluation benchmarks.
 - [ ] **Week 10 (Dec 14 - 18)**: Final report, demo recording, presentation slides.
 

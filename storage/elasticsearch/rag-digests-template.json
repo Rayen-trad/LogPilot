@@ -1,0 +1,7 @@
+{
+  "index_patterns": ["rag-chunks-digests-*"],
+  "priority": 200,
+  "composed_of": ["logpilot-rag-mappings"],
+  "template": { "settings": { "index.lifecycle.name": "logs-7d" } },
+  "_meta": { "description": "Daily log digests (service, template, minute); deleted after 7 days" }
+}

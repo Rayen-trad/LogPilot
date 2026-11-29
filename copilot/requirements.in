@@ -6,6 +6,9 @@ tiktoken
 flask
 flask-cors
 halo
+# LogPilot (installed in the Dockerfile on top of the locked requirements.txt)
+# fastembed
+# redis
 
 # LLM dependencies
 langchain-openai

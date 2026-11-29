@@ -308,7 +308,7 @@ services:
 
   # ----------------------------------------------------------------------------
   # Copilot: Elastic's chatbot-rag-app adapted (Flask API + React UI, one image)
-  # LLM = Groq through its OpenAI-compatible endpoint.
+  # Hybrid search over rag-chunks-*, live incidents + semantic cache in Redis, LLM = Groq.
   # ----------------------------------------------------------------------------
   copilot:
     build: ./copilot
@@ -317,7 +317,9 @@ services:
     profiles: [full, lite]
     environment:
       ELASTICSEARCH_URL: http://elasticsearch:9200
-      ES_INDEX: logs-*
+      ES_INDEX: rag-chunks-*
+      REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
       ES_INDEX_CHAT_HISTORY: chat-history
       KIBANA_PUBLIC_URL: http://localhost:${KIBANA_PORT:-5601}
       LLM_TYPE: openai
@@ -444,6 +446,36 @@ services:
     networks: [logpilot-network]
     depends_on:
       kafka-init:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # ----------------------------------------------------------------------------
+  # RAG indexer: logs.parsed + incidents.events -> rag-chunks-* (MiniLM vectors)
+  # Uses the Spark job's Drain templates (read-only) so template IDs match.
+  # ----------------------------------------------------------------------------
+  rag-indexer:
+    build: ./services/rag_indexer
+    image: logpilot-rag-indexer
+    container_name: logpilot-rag-indexer
+    profiles: [full, lite]
+    command: ["python", "/app/indexer.py"]
+    environment:
+      KAFKA_BOOTSTRAP: kafka:9092
+      ES_HOSTS: http://elasticsearch:9200
+      REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+    mem_limit: ${RAG_INDEXER_MEM_LIMIT:-768m}
+    volumes:
+      - ./services/rag_indexer:/app:ro
+      - ./processing:/processing:ro
+      - sparkstate:/state:ro
+    networks: [logpilot-network]
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+      es-init:
         condition: service_completed_successfully
       redis:
         condition: service_healthy

@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 
 import {
   actions,
@@ -47,12 +47,24 @@ const App = () => {
   }
 
   const suggestedQueries = [
-    'What is our work from home policy?',
-    "What's the NASA sales team?",
-    'Does the company own my side project?',
-    'What job openings do we have?',
-    'How does compensation work?',
+    'Is anything broken right now?',
+    'Why are checkouts failing in the last 15 minutes?',
+    'Which service had the most errors in the last hour?',
+    'Which SSH users and IPs had failed logins?',
   ]
+
+  // LogPilot: one "summarize" button per recent incident (open ones first)
+  const [incidents, setIncidents] = useState<
+    { incident_id: string; status: string; origin: string }[]
+  >([])
+  useEffect(() => {
+    fetch('/api/incidents')
+      .then((res) => res.json())
+      .then(setIncidents)
+      .catch(() => setIncidents([]))
+  }, [status])
+  const summaryQuery = (id: string) =>
+    `Write a short postmortem for incident ${id}: what happened, when, impact, probable origin, and supporting evidence.`
 
   return (
     <>
@@ -67,6 +79,33 @@ const App = () => {
 
         {status === AppStatus.Idle ? (
           <div className="mx-auto my-6">
+            {incidents.length > 0 && (
+              <div className="mb-6">
+                <h2 className="text-zinc-400 text-sm font-medium mb-3">
+                  Incidents
+                </h2>
+                <div className="flex flex-wrap gap-2">
+                  {incidents.map((inc) => (
+                    <button
+                      key={inc.incident_id}
+                      className={`px-3 py-2 rounded-md shadow text-sm ${
+                        inc.status === 'open'
+                          ? 'bg-red-100 text-red-800 hover:bg-red-200'
+                          : 'bg-zinc-200 text-zinc-700 hover:bg-zinc-300'
+                      }`}
+                      onClick={(e) => {
+                        e.preventDefault()
+                        const query = summaryQuery(inc.incident_id)
+                        setSearchQuery(query)
+                        handleSearch(query)
+                      }}
+                    >
+                      Summarize {inc.incident_id} ({inc.origin}, {inc.status})
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
             <h2 className="text-zinc-400 text-sm font-medium mb-3  inline-flex items-center gap-2">
               <ChatIcon /> Common questions
             </h2>

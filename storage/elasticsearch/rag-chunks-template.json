@@ -1,0 +1,6 @@
+{
+  "index_patterns": ["rag-chunks-*"],
+  "priority": 100,
+  "composed_of": ["logpilot-rag-mappings"],
+  "_meta": { "description": "Incident and template-catalog chunks (rag-chunks-catalog); kept" }
+}

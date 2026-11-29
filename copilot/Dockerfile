@@ -14,6 +14,10 @@ COPY --from=build-step ./app/frontend/build ./frontend/build
 
 COPY requirements.txt ./requirements.txt
 RUN pip3 install -r ./requirements.txt
+# LogPilot: MiniLM query embeddings (same model as the RAG indexer) and Redis (live incidents, cache)
+RUN pip3 install fastembed==0.7.1 redis==5.0.8
+ENV MODEL_DIR=/models
+RUN python -c "from fastembed import TextEmbedding; TextEmbedding('sentence-transformers/all-MiniLM-L6-v2', cache_dir='/models')"
 
 RUN mkdir -p ./api
 COPY api ./api
