@@ -2,17 +2,62 @@
 @tailwind components;
 @tailwind utilities;
 
+:root { color-scheme: dark; }
+
 body {
   margin: 0;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen',
-    'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue',
-    sans-serif;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  @apply bg-gray-100;
+  min-height: 100vh;
+  @apply font-sans text-ink antialiased;
+  background:
+    radial-gradient(900px 500px at 8% -10%, rgba(34, 197, 94, 0.16), transparent 60%),
+    radial-gradient(700px 500px at 100% 110%, rgba(34, 197, 94, 0.10), transparent 60%),
+    #070a09;
+  background-attachment: fixed;
+}
+/* film grain, as in the references */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.05;
+  z-index: 0;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+#root { position: relative; z-index: 1; }
+
+@layer components {
+  .card {
+    @apply rounded-3xl border border-white/[0.07] bg-white/[0.03] backdrop-blur-xl p-5;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 20px 40px -24px rgba(0, 0, 0, 0.8);
+  }
+  .card-title { @apply text-[15px] font-medium text-ink; }
+  .pill { @apply rounded-full border border-white/10 bg-white/[0.04] px-4 py-1.5 text-sm text-ink-soft transition hover:bg-white/[0.08] hover:text-ink; }
+  .pill-active { @apply bg-ink text-black border-ink hover:bg-ink hover:text-black; }
+  .btn { @apply inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 text-xs text-ink-soft transition hover:border-brand/40 hover:text-ink; }
+  .btn-brand { @apply inline-flex items-center gap-1.5 rounded-full bg-gradient-to-b from-brand to-brand-deep px-4 py-2 text-sm font-medium text-black shadow-[0_0_24px_-6px_rgba(61,220,132,.7)] transition hover:brightness-110; }
+  .muted { @apply text-ink-mute; }
+  .scroll-thin { scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.12) transparent; }
 }
 
-code {
-  font-family: source-code-pro, Menlo, Monaco, Consolas, 'Courier New',
-    monospace;
-}
+/* Markdown answers */
+.answer { @apply text-[15px] leading-7 text-ink; }
+.answer p { @apply my-2; }
+.answer h1, .answer h2, .answer h3 { @apply mt-5 mb-2 font-semibold text-ink; }
+.answer h1 { @apply text-lg; } .answer h2 { @apply text-base; } .answer h3 { @apply text-[15px] text-ink-soft; }
+.answer ul { @apply my-2 list-disc pl-5; } .answer ol { @apply my-2 list-decimal pl-5; }
+.answer li { @apply my-1 marker:text-brand/70; }
+.answer strong { @apply font-semibold text-white; }
+.answer code { @apply rounded-md bg-white/[0.07] px-1.5 py-0.5 font-mono text-[13px] text-brand; }
+.answer pre { @apply my-3 overflow-x-auto rounded-2xl border border-white/[0.07] bg-black/40 p-4; }
+.answer pre code { @apply bg-transparent p-0 text-ink-soft; }
+.answer table { @apply my-3 w-full border-collapse text-sm; }
+.answer th { @apply border-b border-white/10 px-2 py-1.5 text-left font-medium text-ink-soft; }
+.answer td { @apply border-b border-white/[0.05] px-2 py-1.5; }
+.answer hr { @apply my-4 border-white/10; }
+.answer blockquote { @apply border-l-2 border-brand/50 pl-3 text-ink-soft; }
+
+/* Recharts: recessive axes and grid */
+.recharts-cartesian-axis-tick-value { fill: #6b7a74; font-size: 11px; }
+.recharts-cartesian-grid line { stroke: rgba(255, 255, 255, 0.05); }
+.recharts-surface:focus, .recharts-wrapper:focus, .recharts-sector:focus { outline: none; }

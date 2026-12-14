@@ -125,6 +125,7 @@ export const thunkActions = {
       }
 
       dispatch(actions.reset())
+      dispatch(actions.addMessage({ conversation: { isHuman: true, content: query, id: 1 } }))
       dispatch(thunkActions.chat(query))
     }
   },
@@ -162,6 +163,7 @@ export const thunkActions = {
 
       let countRetiresError = 0
       let message = ''
+      const t0 = performance.now()
       const sessionId = getState().sessionId
       const sourcesMap: Map<
         string,
@@ -230,15 +232,21 @@ export const thunkActions = {
                   sources,
                 })
               )
-        
+              dispatch(actions.updateMessage({ id: conversationId, durationMs: performance.now() - t0 }))
+
               dispatch(actions.setStatus({ status: AppStatus.Done }))
             } else {
-              message += event.data
+              // chunks are JSON strings, so newlines (Markdown) survive the SSE stream
+              try {
+                message += JSON.parse(event.data)
+              } catch {
+                message += event.data
+              }
 
               dispatch(
                 actions.updateMessage({
                   id: conversationId,
-                  content: message.replace(/\**SOURCES\s*:\s*\**(.+)*/i, ''),
+                  content: message.replace(SOURCES_LINE, '').trimEnd(),
                 })
               )
             }
@@ -296,18 +304,11 @@ export const thunkActions = {
   },
 }
 
-const parseSources = (
-  message: string
-) => {
-  message = message.replaceAll("\"", "");
-  const match = message.match(/\**SOURCES\s*:\s*\**(.+)*/i)
-  if (match && match[1]) {
-    return match[1].split(',').map(element => {
-      return element.trim();
-    });
-  }
-  return  []
-
+// the answer ends with "SOURCES: a, b, c" (possibly bold); everything from there is metadata
+const SOURCES_LINE = /\n?[*_]*SOURCES[*_]*\s*:[\s\S]*$/i
+const parseSources = (message: string) => {
+  const match = message.replaceAll('"', '').match(/[*_]*SOURCES[*_]*\s*:\s*[*_]*([^\n]+)/i)
+  return match ? match[1].split(',').map((s) => s.replace(/[*_[\]]/g, '').trim()).filter(Boolean) : []
 }
 
 export const GlobalStateProvider = ({ children }) => {

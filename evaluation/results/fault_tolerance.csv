@@ -1,0 +1,4 @@
+time,component,down_s,lines,docs_in_es,missing,extra,spark_counted
+20261209T151105Z,logstash,30,200000,200000,0,0,
+20261209T151610Z,spark,30,200000,200000,0,0,200000
+20261209T152100Z,kafka,30,200000,200000,0,0,

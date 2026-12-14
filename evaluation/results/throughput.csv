@@ -1,0 +1,7 @@
+time,label,logstash_instances,consumer_threads,lines,docs,seconds,avg_eps,min_eps,max_eps
+20261209T155742Z,"ingest path only (spark, rag-indexer paused)",1,2,2000000,2000000,210,9730,4268,12693
+20261209T160403Z,"ingest path only (spark, rag-indexer paused)",2,4,2000000,2000000,200,9944,4724,14832
+20261209T161121Z,"ingest path only (spark, rag-indexer paused)",3,6,2000000,2000000,230,8877,0,19621
+20261209T162117Z,"ingest path only, 3 ES shards",1,2,2000000,2000000,180,11076,8470,13561
+20261209T162833Z,"ingest path only, 3 ES shards",2,4,2000000,1603156,250,6340,3116,10025
+20261209T163833Z,"ingest path only, 3 ES shards",3,6,2000000,1476412,250,5695,2019,11472

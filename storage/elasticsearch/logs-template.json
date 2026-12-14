@@ -5,7 +5,7 @@
   "priority": 200,
   "template": {
     "settings": {
-      "number_of_shards": 1,
+      "number_of_shards": 3,
       "number_of_replicas": 0,
       "refresh_interval": "1s",
       "index.lifecycle.name": "logs-7d",
@@ -89,6 +89,12 @@
               "type": "long"
             }
           }
+        },
+        "latency_ms": {
+          "type": "integer"
+        },
+        "endpoint": {
+          "type": "keyword"
         }
       }
     }

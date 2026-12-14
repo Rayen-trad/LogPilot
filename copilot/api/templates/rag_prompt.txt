@@ -15,6 +15,8 @@ Rules:
 - Prefer recent evidence; say so if the only evidence is old.
 - If the passages do not contain enough evidence to answer, say "The evidence is insufficient" and what is missing. Never invent facts.
 - For a postmortem/summary request, use the headings: What happened, When, Impact, Probable origin, Evidence.
+- Format the answer in Markdown (short paragraphs, bullet lists, **bold** for services and times, `code` for log lines).
+- Cite inline: right after each claim, put the NAME of the passage that supports it in square brackets, e.g. [INC-0081] or [payments ERROR 12-14 14:37].
 
 After your answer, leave a blank line and then list the NAMEs of the passages you used, comma separated, prefixed with SOURCES:.
 

@@ -14,6 +14,7 @@ from elasticsearch_client import (
 )
 from flask import current_app, render_template, stream_with_context
 from langchain_core.documents import Document
+from dashboard import record_answer
 from llm_integrations import get_llm
 
 # LogPilot M2: hybrid retrieval (BM25 + MiniLM kNN, fused with reciprocal rank fusion) over the
@@ -116,12 +117,47 @@ def active_incidents():
     return sorted(r.zrange("incidents:active", 0, -1))
 
 
+INCIDENT_JSON = ("services", "first_seen", "rules", "anomaly_count", "evidence", "ended_at")
+DEPENDENCY_TEXT = "api-gateway depends on orders; orders depends on payments and inventory"
+
+
+def redis_incident(iid):
+    """An incident as a chunk, built live from the incident manager's Redis hash (kept 7 days).
+    Same text as rag_indexer's incident_chunk(); the indexer's copy in ES lags up to one flush
+    (10 s), so a Summarize click right after an incident opened found no record."""
+    h = r.hgetall(f"incident:{iid}")
+    if not h:
+        return None
+    inc = {k: json.loads(v) if k in INCIDENT_JSON else v for k, v in h.items()}
+    fs = sorted(inc.get("first_seen", {}).items(), key=lambda x: x[1])
+    lines = [
+        f"Incident {iid} is {inc['status']}. Probable origin: {inc['origin']} "
+        f"(the anomalous service whose own dependencies were healthy; {DEPENDENCY_TEXT}).",
+        f"Services affected: {', '.join(inc['services'])}.",
+        f"First anomalous window {inc['started_at']}, incident opened {inc['opened_at']}, "
+        + (f"ended {inc['ended_at']}." if inc.get("ended_at") else "still ongoing."),
+        "First anomaly per service: " + ", ".join(f"{s} at {t}" for s, t in fs) + ".",
+        f"{inc['anomaly_count']} anomalies, rules fired: {', '.join(inc['rules'])}.",
+        "Anomalies:",
+    ]
+    for a in inc.get("evidence", []):
+        extra = "".join(f" {k}={a[k]}" for k in ("count", "zscore", "error_ratio") if a.get(k) is not None)
+        tpl = f' template "{a["template"]}"' if a.get("template") else ""
+        lines.append(f"- {a['window_start']} {a['service']} {a['level']} rule={a['rule']}{extra}{tpl}")
+    return dict(chunk_id=f"incident|{iid}", chunk_type="incident", incident_id=iid, service=inc["origin"],
+                services=inc["services"], text="\n".join(lines), time_start=inc["started_at"],
+                time_end=inc.get("ended_at") or inc.get("updated_at"))
+
+
 def incident_chunks(ids):
-    if not ids:
-        return []
-    found = elasticsearch_client.mget(index=CATALOG_INDEX, ids=[f"incident|{i}" for i in ids],
-                                      source_excludes=["embedding"])["docs"]
-    return [d["_source"] for d in found if d.get("found")]
+    """Live from Redis; from the RAG indexer's ES copy only once Redis has expired it (> 7 days)."""
+    live = {i: redis_incident(i) for i in ids}
+    old = [i for i, c in live.items() if c is None]
+    if old:
+        found = elasticsearch_client.mget(index=CATALOG_INDEX, ids=[f"incident|{i}" for i in old],
+                                          source_excludes=["embedding"])["docs"]
+        live.update({d["_source"]["incident_id"]: d["_source"] for d in found if d.get("found")})
+    return [live[i] for i in ids if live.get(i)]
 
 
 def incident_digests(inc, size=6):
@@ -161,10 +197,12 @@ def retrieve(question, vector):
 
 
 def cache_state():
-    """Changes whenever an active incident opens, updates or closes; cached answers then miss."""
+    """Changes when an incident opens or closes, or its services or origin change; cached answers
+    then miss. Not on every update: an open incident updates every few seconds, so keying on
+    updated_at meant the cache never hit while there was something to ask about."""
     ids = active_incidents()
-    stamps = [r.hget(f"incident:{i}", "updated_at") or "" for i in ids]
-    return hashlib.sha1(json.dumps([ids, stamps]).encode()).hexdigest()
+    shape = [r.hmget(f"incident:{i}", "services", "origin") for i in ids]
+    return hashlib.sha1(json.dumps([ids, shape]).encode()).hexdigest()
 
 
 def cache_get(vector, state):
@@ -232,7 +270,8 @@ def ask_question(question, session_id):
         for doc_source in json.loads(hit["sources"]):
             yield f"data: {SOURCE_TAG} {json.dumps(doc_source)}\n\n"
         answer = hit["answer"]
-        yield f"data: {answer.replace(chr(10), ' ')}\n\n"
+        yield f"data: {json.dumps(answer)}\n\n"
+        record_answer(condensed_question, True, 1000 * (time.time() - t0), 0)
     else:
         docs = retrieve(condensed_question, vector)
         sources = [{**doc.metadata, "page_content": doc.page_content} for doc in docs]
@@ -251,13 +290,13 @@ def ask_question(question, session_id):
         current_app.logger.info("Retrieved %d chunks in %.2f s", len(docs), t_llm - t0)
         answer = ""
         for chunk in llm.stream(qa_prompt):
-            content = chunk.content.replace(
-                "\n", " "
-            )  # the stream can get messed up with newlines
-            yield f"data: {content}\n\n"
+            # JSON-encoded, so newlines survive SSE and the UI can render Markdown
+            yield f"data: {json.dumps(chunk.content)}\n\n"
             answer += chunk.content
-        cache_put(condensed_question, vector, state, answer, sources)
+        if "evidence is insufficient" not in answer.lower():  # missing evidence may land seconds later
+            cache_put(condensed_question, vector, state, answer, sources)
         current_app.logger.info("Answered in %.1f s from %d chunks", time.time() - t0, len(docs))
+        record_answer(condensed_question, False, 1000 * (time.time() - t0), len(docs))
 
     yield f"data: {DONE_TAG}\n\n"
     current_app.logger.debug("Answer: %s", answer)

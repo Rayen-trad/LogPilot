@@ -1,0 +1,4 @@
+method,blocks,templates,tp,fp,fn,precision,recall,f1
+pca,575061,53,10720,278,6118,0.9747,0.6367,0.7702
+warn_rule,575061,53,8120,126120,8718,0.0605,0.4822,0.1075
+pca_published_he2016,575061,29,,,,0.98,0.67,0.79

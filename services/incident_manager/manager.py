@@ -53,6 +53,8 @@ class Manager:
             h = r.hgetall(f"incident:{iid}")
             if h:
                 self.open[iid] = {k: json.loads(v) if k in JSON_FIELDS else v for k, v in h.items()}
+            else:  # its hash expired (TTL) while the stack was down: nothing left to close
+                r.zrem("incidents:active", iid)
         print(f"[incidents] restored {len(self.open)} open incidents", flush=True)
 
     def handle(self, a, now):

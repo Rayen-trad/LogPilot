@@ -82,6 +82,10 @@ services:
       - SERVER_NAME=kibana
       - ELASTICSEARCH_HOSTS=http://elasticsearch:9200
       - XPACK_MONITORING_COLLECTION_ENABLED=true
+      # no "help us improve" / "your data is not secure" pop-ups (local demo stack, security off by design)
+      - TELEMETRY_OPTIN=false
+      - TELEMETRY_ALLOWCHANGINGOPTINSTATUS=false
+      - XPACK_SECURITY_SHOWINSECURECLUSTERWARNING=false
     mem_limit: ${KIBANA_MEM_LIMIT:-1g}
     deploy:
       resources:
@@ -305,6 +309,27 @@ services:
       kibana:
         condition: service_healthy
     restart: "no"
+
+  # ----------------------------------------------------------------------------
+  # Metricbeat: pipeline health (containers, Kafka lag, Logstash, Redis) -> ES metricbeat-*
+  # ----------------------------------------------------------------------------
+  metricbeat:
+    image: docker.elastic.co/beats/metricbeat:${ELASTIC_VERSION:-8.11.0}
+    container_name: logpilot-metricbeat
+    profiles: [full]
+    user: root
+    command: ["metricbeat", "-e", "--strict.perms=false"]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+    mem_limit: ${METRICBEAT_MEM_LIMIT:-256m}
+    volumes:
+      - ./ingestion/metricbeat/metricbeat.yml:/usr/share/metricbeat/metricbeat.yml:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks: [logpilot-network]
+    depends_on:
+      kibana:
+        condition: service_healthy
+    restart: unless-stopped
 
   # ----------------------------------------------------------------------------
   # Copilot: Elastic's chatbot-rag-app adapted (Flask API + React UI, one image)

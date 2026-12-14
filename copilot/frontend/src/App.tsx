@@ -1,160 +1,122 @@
-import React, { useEffect, useState } from 'react'
+import React, { createContext, useContext, useEffect, useState } from 'react'
+import { thunkActions, useAppDispatch } from 'store/provider'
+import { Logo } from 'components/ui'
+import { usePoll, kibanaDashboard } from 'lib/api'
+import Overview from 'pages/overview'
+import Incidents from 'pages/incidents'
+import Pipeline from 'pages/pipeline'
+import Copilot from 'pages/copilot'
 
-import {
-  actions,
-  AppStatus,
-  thunkActions,
-  useAppDispatch,
-  useAppSelector,
-} from 'store/provider'
-import { Header } from 'components/header'
-import { Chat } from 'components/chat/chat'
-import SearchInput from 'components/search_input'
-import { ReactComponent as ChatIcon } from 'images/chat_icon.svg'
-import { ReactComponent as ElasticLogo } from 'images/elastic_logo.svg'
-import { SearchResults } from './components/search_results'
+const TABS = [
+  { id: 'overview', label: 'Overview', kibana: 'logpilot-system-health' },
+  { id: 'incidents', label: 'Incidents', kibana: 'logpilot-incidents-dashboard' },
+  { id: 'pipeline', label: 'Pipeline', kibana: 'logpilot-pipeline-health' },
+  { id: 'copilot', label: 'Copilot', kibana: '' },
+] as const
+type Tab = (typeof TABS)[number]['id']
+export const RANGES = [
+  { m: 15, label: '15m' },
+  { m: 60, label: '1h' },
+  { m: 360, label: '6h' },
+  { m: 1440, label: '24h' },
+]
+
+/** Dashboard -> copilot link: any panel can ask a question and jump to the chat. */
+type Nav = { ask: (q: string) => void; go: (t: Tab) => void; minutes: number }
+const NavContext = createContext<Nav>({ ask: () => {}, go: () => {}, minutes: 60 })
+export const useNav = () => useContext(NavContext)
+
+const fromHash = (): Tab => {
+  const h = window.location.hash.replace('#/', '') as Tab
+  return TABS.some((t) => t.id === h) ? h : 'overview'
+}
 
 const App = () => {
   const dispatch = useAppDispatch()
-  const status = useAppSelector((state) => state.status)
-  const sources = useAppSelector((state) => state.sources)
-  const [summary, ...messages] = useAppSelector((state) => state.conversation)
-  const hasSummary = useAppSelector(
-    (state) => !!state.conversation?.[0]?.content
-  )
-  const [searchQuery, setSearchQuery] = useState<string>('')
+  const [tab, setTab] = useState<Tab>(fromHash)
+  const [minutes, setMinutes] = useState(60)
+  const { data: inc } = usePoll<{ kpi: { open: number } }>('/dash/incidents?hours=24', 10000)
+  const open = inc?.kpi.open ?? 0
 
-  const handleSearch = (query: string) => {
-    dispatch(thunkActions.search(query))
-  }
-  const handleSendChatMessage = (query: string) => {
-    dispatch(thunkActions.askQuestion(query))
-  }
-  const handleAbortRequest = () => {
-    dispatch(thunkActions.abortRequest())
-  }
-  const handleToggleSource = (name) => {
-    dispatch(actions.sourceToggle({ name }))
-  }
-  const handleSourceClick = (name) => {
-    dispatch(actions.sourceToggle({ name, expanded: true }))
-
-    setTimeout(() => {
-      document
-        .querySelector(`[data-source="${name}"]`)
-        ?.scrollIntoView({ behavior: 'smooth' })
-    }, 300)
-  }
-
-  const suggestedQueries = [
-    'Is anything broken right now?',
-    'Why are checkouts failing in the last 15 minutes?',
-    'Which service had the most errors in the last hour?',
-    'Which SSH users and IPs had failed logins?',
-  ]
-
-  // LogPilot: one "summarize" button per recent incident (open ones first)
-  const [incidents, setIncidents] = useState<
-    { incident_id: string; status: string; origin: string }[]
-  >([])
   useEffect(() => {
-    fetch('/api/incidents')
-      .then((res) => res.json())
-      .then(setIncidents)
-      .catch(() => setIncidents([]))
-  }, [status])
-  const summaryQuery = (id: string) =>
-    `Write a short postmortem for incident ${id}: what happened, when, impact, probable origin, and supporting evidence.`
+    const on = () => setTab(fromHash())
+    window.addEventListener('hashchange', on)
+    return () => window.removeEventListener('hashchange', on)
+  }, [])
+  useEffect(() => {
+    document.title = open ? `(${open}) LogPilot` : 'LogPilot'
+  }, [open])
+
+  const go = (t: Tab) => {
+    window.location.hash = `#/${t}`
+    setTab(t)
+    window.scrollTo({ top: 0 })
+  }
+  const ask = (q: string) => {
+    dispatch(thunkActions.search(q))
+    go('copilot')
+  }
+  const current = TABS.find((t) => t.id === tab)!
 
   return (
-    <>
-      <Header />
-
-      <div className="p-4 max-w-2xl mx-auto">
-        <SearchInput
-          onSearch={handleSearch}
-          value={searchQuery}
-          appStatus={status}
-        />
-
-        {status === AppStatus.Idle ? (
-          <div className="mx-auto my-6">
-            {incidents.length > 0 && (
-              <div className="mb-6">
-                <h2 className="text-zinc-400 text-sm font-medium mb-3">
-                  Incidents
-                </h2>
-                <div className="flex flex-wrap gap-2">
-                  {incidents.map((inc) => (
-                    <button
-                      key={inc.incident_id}
-                      className={`px-3 py-2 rounded-md shadow text-sm ${
-                        inc.status === 'open'
-                          ? 'bg-red-100 text-red-800 hover:bg-red-200'
-                          : 'bg-zinc-200 text-zinc-700 hover:bg-zinc-300'
-                      }`}
-                      onClick={(e) => {
-                        e.preventDefault()
-                        const query = summaryQuery(inc.incident_id)
-                        setSearchQuery(query)
-                        handleSearch(query)
-                      }}
-                    >
-                      Summarize {inc.incident_id} ({inc.origin}, {inc.status})
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-            <h2 className="text-zinc-400 text-sm font-medium mb-3  inline-flex items-center gap-2">
-              <ChatIcon /> Common questions
-            </h2>
-            <div className="flex flex-col space-y-4">
-              {suggestedQueries.map((query) => (
-                <button
-                  key={query}
-                  className="hover:-translate-y-1 hover:shadow-lg hover:bg-zinc-300 transition-transform h-12 px-4 py-2 bg-zinc-200 rounded-md shadow flex items-center text-zinc-700"
-                  onClick={(e) => {
-                    e.preventDefault()
-                    setSearchQuery(query)
-                    handleSearch(query)
-                  }}
-                >
-                  {query}
-                </button>
-              ))}
-            </div>
+    <NavContext.Provider value={{ ask, go, minutes }}>
+      <div className="mx-auto max-w-[1440px] px-5 pb-10 pt-5">
+        <nav className="card mb-6 flex flex-wrap items-center gap-4 !py-3">
+          <button onClick={() => go('overview')} className="pl-1" aria-label="LogPilot home">
+            <Logo />
+          </button>
+          <div className="mx-auto flex flex-wrap gap-2">
+            {TABS.map((t) => (
+              <button key={t.id} onClick={() => go(t.id)} className={`pill ${tab === t.id ? 'pill-active' : ''}`}>
+                {t.label}
+                {t.id === 'incidents' && open > 0 && (
+                  <span className="ml-2 rounded-full bg-red-500 px-1.5 text-[11px] font-semibold text-white">{open}</span>
+                )}
+              </button>
+            ))}
           </div>
-        ) : (
-          <>
-            {hasSummary ? (
-              <div className="max-w-2xl mx-auto relative">
-                <Chat
-                  status={status}
-                  messages={messages}
-                  summary={summary}
-                  onSend={handleSendChatMessage}
-                  onAbortRequest={handleAbortRequest}
-                  onSourceClick={handleSourceClick}
-                />
-
-                <SearchResults
-                  results={sources}
-                  toggleSource={handleToggleSource}
-                />
-              </div>
-            ) : (
-              <div className="h-36 p-6 bg-white rounded-md shadow flex flex-col justify-start items-center gap-4 mt-6">
-                <ElasticLogo className="w-16 h-16" />
-                <p className="text-center text-zinc-400 text-sm ">
-                  Looking that up for you...
-                </p>
+          <div className="flex items-center gap-2">
+            {tab !== 'copilot' && (
+              <div className="flex rounded-full border border-white/10 bg-white/[0.03] p-0.5">
+                {RANGES.map((r) => (
+                  <button
+                    key={r.m}
+                    onClick={() => setMinutes(r.m)}
+                    className={`rounded-full px-2.5 py-1 text-xs ${minutes === r.m ? 'bg-white/15 text-ink' : 'text-ink-mute hover:text-ink'}`}
+                  >
+                    {r.label}
+                  </button>
+                ))}
               </div>
             )}
-          </>
-        )}
+            {current.kibana && (
+              <a
+                className="btn"
+                href={kibanaDashboard(current.kibana, tab === 'incidents' ? Math.max(minutes, 1440) : minutes)}
+                target="_blank"
+                rel="noreferrer"
+                title="Same panels in Kibana, with filters and drill-down"
+              >
+                Kibana ↗
+              </a>
+            )}
+            <span
+              className={`flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs ${
+                open ? 'border-red-500/40 bg-red-500/10 text-red-300' : 'border-brand/30 bg-brand/10 text-brand'
+              }`}
+            >
+              <span className={`h-2 w-2 rounded-full ${open ? 'animate-pulse bg-red-400' : 'bg-brand'}`} />
+              {open ? `${open} open incident${open > 1 ? 's' : ''}` : 'All systems normal'}
+            </span>
+          </div>
+        </nav>
+
+        {tab === 'overview' && <Overview />}
+        {tab === 'incidents' && <Incidents />}
+        {tab === 'pipeline' && <Pipeline />}
+        {tab === 'copilot' && <Copilot />}
       </div>
-    </>
+    </NavContext.Provider>
   )
 }
 

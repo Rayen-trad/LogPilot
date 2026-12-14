@@ -2,6 +2,7 @@ import os
 import sys
 from uuid import uuid4
 
+import dashboard
 from chat import ask_question, recent_incidents
 from flask import Flask, Response, jsonify, request
 from flask_cors import CORS
@@ -30,6 +31,24 @@ def api_chat():
 @app.route("/api/incidents")
 def api_incidents():
     return jsonify(recent_incidents())
+
+
+@app.route("/api/config")
+def api_config():
+    """Public Kibana URL for the UI's "Open in Kibana" links."""
+    return jsonify({"kibana": os.getenv("KIBANA_PUBLIC_URL", "http://localhost:5601")})
+
+
+@app.route("/api/dash/<page>")
+def api_dash(page):
+    """Overview, Incidents and Pipeline pages; ?minutes= (or ?hours= for incidents) sets the range."""
+    if page == "overview":
+        return jsonify(dashboard.overview(int(request.args.get("minutes", 60))))
+    if page == "incidents":
+        return jsonify(dashboard.incidents(int(request.args.get("hours", 24))))
+    if page == "pipeline":
+        return jsonify(dashboard.pipeline(int(request.args.get("minutes", 60))))
+    return jsonify({"msg": f"unknown page {page}"}), 404
 
 
 @app.cli.command()

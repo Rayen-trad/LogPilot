@@ -1,0 +1,26 @@
+scenario,injected_at,incident,detection_delay_s,origin_when_opened,final_origin,services,origin_ok,closed
+payment-outage,2026-12-09T12:57:12.238622+00:00,INC-0049,22.2,payments,payments,api-gateway orders payments,True,True
+db-slowdown,2026-12-09T13:05:12.983971+00:00,INC-0050,20.2,orders,orders,api-gateway orders,True,True
+memory-leak,2026-12-09T13:11:31.544040+00:00,INC-0051,53.4,inventory,inventory,api-gateway inventory,True,True
+service-crash,2026-12-09T13:18:29.034325+00:00,INC-0052,8.0,orders,orders,api-gateway orders,True,True
+faulty-release,2026-12-09T13:25:18.404610+00:00,INC-0053,14.8,inventory,inventory,api-gateway inventory orders,True,True
+payment-outage,2026-12-09T13:31:40.611978+00:00,INC-0054,12.0,payments,payments,api-gateway orders payments,True,True
+db-slowdown,2026-12-09T13:35:00.398700+00:00,INC-0055,16.0,orders,orders,api-gateway orders,True,True
+memory-leak,2026-12-09T13:38:19.607386+00:00,INC-0056,67.7,inventory,inventory,inventory,True,True
+service-crash,2026-12-09T13:42:30.638259+00:00,INC-0057,6.0,orders,orders,api-gateway orders,True,True
+faulty-release,2026-12-09T13:45:45.019784+00:00,INC-0058,12.0,orders,inventory,api-gateway inventory orders,True,True
+payment-outage,2026-12-09T13:49:05.432282+00:00,INC-0059,6.0,orders,payments,orders payments,True,True
+db-slowdown,2026-12-09T13:52:19.906097+00:00,INC-0060,12.0,api-gateway,orders,api-gateway orders,True,True
+memory-leak,2026-12-09T13:55:40.282152+00:00,INC-0061,50.9,inventory,inventory,inventory,True,True
+service-crash,2026-12-09T13:59:35.041018+00:00,INC-0062,8.0,orders,orders,api-gateway orders,True,True
+faulty-release,2026-12-09T14:02:51.411686+00:00,INC-0063,10.0,inventory,inventory,api-gateway inventory orders,True,True
+payment-outage,2026-12-09T14:06:05.053510+00:00,INC-0064,8.0,payments,payments,api-gateway orders payments,True,True
+db-slowdown,2026-12-09T14:09:21.858889+00:00,INC-0065,16.0,api-gateway,orders,api-gateway orders,True,True
+memory-leak,2026-12-09T14:12:51.257438+00:00,INC-0066,55.8,inventory,inventory,inventory,True,True
+service-crash,2026-12-09T14:16:52.701103+00:00,INC-0067,6.9,orders,orders,api-gateway orders,True,True
+faulty-release,2026-12-09T14:20:10.521228+00:00,INC-0068,16.8,inventory,inventory,api-gateway inventory orders,True,True
+payment-outage,2026-12-09T14:23:27.791084+00:00,INC-0069,14.9,payments,payments,api-gateway orders payments,True,True
+db-slowdown,2026-12-09T14:26:43.946385+00:00,INC-0070,18.9,orders,orders,api-gateway orders,True,True
+memory-leak,2026-12-09T14:30:16.347860+00:00,INC-0071,75.8,inventory,inventory,inventory,True,True
+service-crash,2026-12-09T14:34:36.240714+00:00,INC-0072,6.0,orders,orders,api-gateway orders,True,True
+faulty-release,2026-12-09T14:37:50.975869+00:00,INC-0073,12.0,orders,inventory,api-gateway inventory orders,True,True

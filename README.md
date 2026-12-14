@@ -146,10 +146,19 @@ docker compose run --rm spark spark-submit --master "local[4]" /app/batch/evalua
 Open [http://localhost:4000](http://localhost:4000) and ask, for example, *"Why are checkouts failing in the last 15 minutes?"*, or click **Summarize INC-xxxx** for a postmortem.
 The `rag-indexer` service turns `logs.parsed` and `incidents.events` into `rag-chunks-*` (per-minute log digests, incident records, template catalog, MiniLM vectors); the copilot runs hybrid BM25 + kNN search over them, always adds the open incidents from Redis, and caches answers semantically in Redis for 5 minutes.
 
-End-to-end check of all five scenarios (detection delay, origin, copilot answer and citations; writes `evaluation/results/scenarios_*.json`):
+### 6. Evaluate
+Scenario runs: detection delay, incident origin, and the 5-question copilot set on the first run (writes `evaluation/results/scenarios_*.json`); `speed` times fresh, repeated and reworded questions during one live incident:
 ```bash
-docker compose run --rm --no-deps -v ./evaluation:/eval api-gateway python /eval/run_scenarios.py
+docker compose run --rm --no-deps -v ./evaluation:/eval api-gateway python /eval/run_scenarios.py --runs 5 --ask-runs 1
+docker compose run --rm --no-deps -v ./evaluation:/eval api-gateway python /eval/run_scenarios.py speed
 ```
+Pipeline benchmarks, run on the host (Python 3 stdlib), raw results in `evaluation/results/*.csv`:
+```bash
+python evaluation/benchmark.py freshness
+python evaluation/benchmark.py fault logstash        # or spark, kafka
+python evaluation/benchmark.py throughput --instances 1   # 2, 3
+```
+Pipeline health: Metricbeat (`full` profile) ships container, Kafka consumer-lag, Logstash and Redis metrics and loads the stock Kibana dashboards **[Metricbeat Kafka] Overview ECS** and **[Metricbeat Docker] Overview ECS**.
 
 ---
 
@@ -175,9 +184,59 @@ The incident manager groups anomalies on dependent services into one incident (`
 
 ---
 
-## ✅ Results So Far
+## ✅ Results
 
-Measured on a single laptop (Docker Desktop, full profile). Week 9 will repeat these with more runs and add the throughput, scaling and fault-tolerance tests.
+Measured on one laptop: Docker Desktop VM with 12 CPUs and 12 GB RAM, full profile, everything on one machine. Raw data in [`evaluation/results/`](evaluation/results/).
+
+### Week 9 evaluation (Dec 9)
+
+| Area | Target | Measured | |
+| :--- | :--- | :--- | :--- |
+| Throughput, ingest path | 5,000+ ev/s sustained | **11,076 ev/s** average over a 2M-line HDFS replay (min 8,470, max 13,561), 1 Logstash, 3 ES shards, Spark and RAG indexer paused | ✅ |
+| Throughput, full stack | | ~4,000 ev/s average with Spark and the RAG indexer consuming at the same time | ⚠️ |
+| Scaling, 1 / 2 / 3 Logstash instances | near-linear up to 6 partitions | 1 ES shard: 9,730 / 9,944 / 8,877 ev/s. 3 ES shards: 11,076 / 6,340 / 5,695 ev/s. Does not scale on one host (see below) | ❌ |
+| Freshness, log line written → searchable | < 5 s | **1.37 s** average, **2.27 s** p95 (1,000 shop events; event time has 1 s resolution, so up to 1 s too high) | ✅ |
+| Freshness, Filebeat read → searchable | | 0.67 s average, 1.11 s p95 | |
+| Detection accuracy (HDFS_v1, block level) | vs published baseline | P = 0.975, R = 0.637, F1 = 0.770 (published PCA: 0.98 / 0.67 / 0.79) | ✅ |
+| Detection delay, 5 runs × 5 scenarios | < 90 s | **mean 22 s**, max 75.8 s; per scenario below | ✅ |
+| Incident origin, 25 runs | right service | **25 / 25** | ✅ |
+| Fault tolerance: Logstash, Spark, Kafka each stopped 30 s mid-replay | 0 lost, 0 duplicated | **200,000 / 200,000** documents each time; Spark's window counts also summed to exactly 200,000 | ✅ |
+| Copilot quality, 25 questions scored by hand | ≥ 80% | **22 / 25 = 88%** right cause and real, relevant citations | ✅ |
+| Copilot speed | < 5 s; cached < 100 ms | fresh **3.7 s** mean (5 of 7 under 5 s, max 5.8 s); cache hit **8–37 ms** in the backend, 0.07–0.17 s end to end | ✅ |
+
+| Scenario | Mean delay | Min | Max | Origin |
+| :--- | :--- | :--- | :--- | :--- |
+| `payment-outage` | 12.6 s | 6.0 s | 22.2 s | 5 / 5 `payments` |
+| `db-slowdown` | 16.6 s | 12.0 s | 20.2 s | 5 / 5 `orders` |
+| `memory-leak` | 60.7 s | 50.9 s | 75.8 s | 5 / 5 `inventory` |
+| `service-crash` | 7.0 s | 6.0 s | 8.0 s | 5 / 5 `orders` |
+| `faulty-release` | 13.1 s | 10.0 s | 16.8 s | 5 / 5 `inventory` |
+
+**Why it does not scale here.** The mechanism works: with round-robin partitioning, every added Logstash instance takes its share of the 6 partitions (with 3 instances each ran at ~110% CPU instead of one at ~280%). The ceiling is the single host, measured with Metricbeat:
+
+| ES shards | Logstash instances | ev/s | Total CPU (of 1,200%) | Logstash, all instances | Elasticsearch |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| 1 | 1 / 2 / 3 | 9,730 / 9,944 / 8,877 | | 283% / 349% / 328% | 260% / 385% / 424% |
+| 3 | 1 | 11,076 | 611% | 290% | 233% |
+| 3 | 2 | 6,340 | 984% | 463% | 357% |
+| 3 | 3 | 5,695 | 1,139% | 587% | 357% |
+
+With one shard per daily index, Elasticsearch indexing caps throughput at ~10,000 ev/s whatever the consumer count. With three shards that cap rises (one instance gains 14%), but the next limit is CPU: each extra Logstash is a whole JVM running all three pipelines, total CPU reaches 95% of the VM with 3 instances, and the containers slow each other down. On one 12-CPU machine the ceiling is the host, not the 6 Kafka partitions; near-linear scaling needs the extra consumers on extra machines (or a Kubernetes cluster, the proposal's optional extension). The logs template now uses 3 shards. With Spark and the RAG indexer also running they compete for the same CPUs and throughput falls to ~4,000 ev/s; they are not on the indexing path and read from Kafka, so pausing them loses nothing: they caught up afterwards.
+
+**Notes.**
+- Memory-leak is the slowest to detect by design: heap warnings start 30 s after injection and grow gradually.
+- The origin recorded when an incident first opens was right in 20 / 25 runs. In the other 5 a downstream service alerted a few seconds first, and the real origin took over once its own anomaly landed in the same minute.
+- The 3 failed copilot answers: two "when did it start?" answers cite only the incident record and no log lines; one question had a false premise (stock *lookups* do not fail, *reservations* do) and the answer cited only INFO lines. Scores: [`copilot_quality.csv`](evaluation/results/copilot_quality.csv).
+- Copilot latency is under 5 s when questions are spaced out. Five back-to-back questions hit Groq's free-tier tokens-per-minute limit and took 15–50 s. The free tier also allows 200,000 tokens per day, about 30–35 fresh answers, which is why the semantic cache matters.
+
+**Problems the evaluation found and fixed.**
+- After a Docker Desktop restart, files on Windows bind mounts get new inodes, so Filebeat re-shipped every log file (~4M lines). Filebeat now identifies files by a fingerprint of their first 1 KB.
+- Filebeat keyed `logs.raw` by source, so each source sat on one partition and extra Logstash instances got nothing to do. Now round-robin over all 6 partitions.
+- Filebeat polled idle files every 2–10 s; now 0.25–1 s. Logged → searchable dropped from 2.85 s to 1.37 s average (p95 5.81 s → 2.27 s).
+- The semantic cache keyed on each incident's `updated_at`, which changes every few seconds while an incident is open, so it never hit during incidents. It now keys on the incident's services and origin.
+- An incident open at shutdown whose Redis record expired (7-day TTL) stayed in `incidents:active` forever; the incident manager now drops such entries on start.
+
+### Earlier milestones
 
 | Milestone | Check | Result |
 | :--- | :--- | :--- |
@@ -232,7 +291,7 @@ The project is evaluated along the following quantitative dimensions:
 - [x] **Weeks 4 & 5 (Nov 2 - 15)**: Spark Structured Streaming detection, Drain template miner, windowed $z$-scores, HDFS benchmark.
 - [x] **Week 6 (Nov 16 - 22)**: Microservices shop, Locust load generator, chaos injection, Incident Manager.
 - [x] **Weeks 7 & 8 (Nov 23 - Dec 6)**: RAG Indexer, embeddings, LangChain RAG pipeline, semantic cache, React chat UI. **(M2, passed Nov 29)**
-- [ ] **Week 9 (Dec 7 - 13)**: Throughput, freshness, scalability, and copilot evaluation benchmarks.
+- [x] **Week 9 (Dec 7 - 13)**: Throughput, freshness, scalability, fault-tolerance and copilot evaluation benchmarks, Metricbeat pipeline health. **(done Dec 9)**
 - [ ] **Week 10 (Dec 14 - 18)**: Final report, demo recording, presentation slides.
 
 ---

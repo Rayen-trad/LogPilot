@@ -72,7 +72,7 @@ derby.log
 *.drain_state
 
 # Benchmark & temporary evaluation outputs
-evaluation/results/*.csv
+# result CSVs are small and are the evaluation evidence, so they are committed
 evaluation/results/*.parquet
 !evaluation/results/.gitkeep
 

@@ -1,0 +1,17 @@
+run,kind,question,latency_s,cache_hit,note
+1,fresh,Why are checkouts failing right now?,4.67,False,
+1,fresh,Are customers able to pay? What is going wrong?,2.71,False,
+1,fresh,"Which service is the origin of the current incident, and what evidence points to it?",2.47,False,
+1,fresh,"When did the current problem start, and which services are affected?",1.56,False,
+1,fresh,"Write a short postmortem for the open incident: ...",3.23,False,
+1,repeat,"When did the current problem start, and which services are affected?",0.10,True,backend lookup 10 ms
+1,paraphrase,When did the current problem begin and what services does it affect?,0.09,True,backend lookup 12 ms
+1,repeat,"Write a short postmortem for the open incident: ...",0.07,True,backend lookup 14 ms
+1,paraphrase,"Write a brief postmortem of the open incident: ...",0.09,True,backend lookup 28 ms
+1,paraphrase,"Which service did the current incident originate in, and what's the evidence?",0.07,True,backend lookup 13 ms (hit the entry its repeat had just stored)
+2,fresh,Why are checkouts failing right now?,5.29,False,
+2,repeat,Why are checkouts failing right now?,0.17,True,backend lookup 37 ms
+2,paraphrase,Why is checkout broken at the moment?,7.51,False,similarity below 0.95
+2,fresh,Are customers able to pay? What is going wrong?,5.78,False,
+2,repeat,Are customers able to pay? What is going wrong?,0.08,True,backend lookup 8 ms
+2,paraphrase,"Can customers pay right now, and what's wrong?",57.28,False,similarity below 0.95; slow: near Groq's daily token limit

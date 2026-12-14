@@ -1,30 +1,53 @@
 # Filebeat: tail replay/shop log files in ./logs and ship raw lines to Kafka logs.raw.
 # fields.source tells Logstash which grok pipeline to apply.
+#
+# Files are identified by a fingerprint of their first 1 KB, not by inode: Docker Desktop's
+# Windows bind mounts give files new inodes after every restart, which made Filebeat re-ship
+# every log file from the start.
 
 filebeat.inputs:
   - type: filestream
     id: hdfs
     paths: ["/logs/hdfs*.log"]
     fields: { source: hdfs }
+    prospector.scanner.fingerprint.enabled: true
+    file_identity.fingerprint: ~
+    backoff.init: 250ms   # poll files at EOF every 0.25-1 s (default 2-10 s): freshness
+    backoff.max: 1s
   - type: filestream
     id: openssh
     paths: ["/logs/openssh*.log"]
     fields: { source: openssh }
+    prospector.scanner.fingerprint.enabled: true
+    file_identity.fingerprint: ~
+    backoff.init: 250ms   # poll files at EOF every 0.25-1 s (default 2-10 s): freshness
+    backoff.max: 1s
   - type: filestream
     id: apache
     paths: ["/logs/apache*.log"]
     fields: { source: apache }
+    prospector.scanner.fingerprint.enabled: true
+    file_identity.fingerprint: ~
+    backoff.init: 250ms   # poll files at EOF every 0.25-1 s (default 2-10 s): freshness
+    backoff.max: 1s
   - type: filestream
     id: shop
     paths: ["/logs/shop/*.log"]
     fields: { source: shop }
+    prospector.scanner.fingerprint.enabled: true
+    file_identity.fingerprint: ~
+    backoff.init: 250ms   # poll files at EOF every 0.25-1 s (default 2-10 s): freshness
+    backoff.max: 1s
 
+# No message key: batches spread round-robin over all 6 partitions of logs.raw, so every
+# Logstash consumer gets work (keyed by source, a source lived on one partition and could
+# not scale). Per-service ordering is restored downstream: logs.parsed is keyed by service.
 output.kafka:
   hosts: ["${KAFKA_INTERNAL_BOOTSTRAP_SERVERS:kafka:9092}"]
   topic: "logs.raw"
-  key: "%{[fields.source]}"
-  partition.hash:
+  partition.round_robin:
     reachable_only: false
+    group_events: 512
   required_acks: 1
   compression: lz4
 

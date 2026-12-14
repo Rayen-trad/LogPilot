@@ -1,0 +1,31 @@
+# Metricbeat: pipeline health. Container CPU/memory, Kafka consumer lag, Logstash event rates,
+# Redis, into ES metricbeat-*. On first start it also imports Metricbeat's stock Kibana
+# dashboards ("[Metricbeat Kafka] Overview ECS", "[Metricbeat Docker] Overview ECS", ...).
+
+metricbeat.modules:
+  - module: docker
+    metricsets: [container, cpu, memory, network]
+    hosts: ["unix:///var/run/docker.sock"]
+    period: 10s
+  - module: kafka
+    metricsets: [partition, consumergroup]
+    hosts: ["kafka:9092"]
+    period: 10s
+  - module: logstash
+    metricsets: [node, node_stats]
+    hosts: ["logstash:9600"]
+    period: 10s
+  - module: redis
+    metricsets: [info]
+    hosts: ["redis:6379"]
+    password: "${REDIS_PASSWORD:}"
+    period: 10s
+
+output.elasticsearch:
+  hosts: ["elasticsearch:9200"]
+
+setup.kibana.host: "kibana:5601"
+setup.dashboards.enabled: true
+setup.ilm.policy_name: logs-7d   # same 7-day retention as the logs
+
+logging.level: warning

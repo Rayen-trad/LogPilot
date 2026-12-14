@@ -37,4 +37,5 @@ export type ChatMessageType = {
   isHuman?: boolean
   loading?: boolean
   sources?: SourceType[]
+  durationMs?: number
 }
