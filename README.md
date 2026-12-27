@@ -9,6 +9,11 @@
 [![Apache Spark](https://img.shields.io/badge/Apache%20Spark-E25A1C?logo=apachespark&logoColor=white)](https://spark.apache.org/)
 [![Elasticsearch](https://img.shields.io/badge/Elasticsearch-005571?logo=elasticsearch&logoColor=white)](https://www.elastic.co/)
 
+<!-- demo video -->
+[![Watch the LogPilot demo (5 min)](docs/thumbnail.png)](docs/logpilot-demo.mp4)
+
+*Click the image to watch the 5-minute demo. The platform is real, the voice is AI-generated.*
+
 ---
 
 ## 📖 Overview
@@ -16,7 +21,7 @@
 When production systems fail, engineers waste critical hours sifting through millions of lines of unstructured logs across distributed microservices. Traditional monitoring dashboards indicate *that* something is broken, but rarely *why*. Generic chatbots cannot bridge this gap because they have never seen the company's real-time internal logs and are prone to hallucinations.
 
 **LogPilot** solves this by uniting a high-throughput big data streaming pipeline with a Retrieval-Augmented Generation (RAG) incident copilot:
-1. **Continuous Stream Ingestion**: Collects and parses millions of log events per second across microservices and replayed research datasets using Filebeat, Logstash, and Apache Kafka.
+1. **Continuous Stream Ingestion**: Collects and parses thousands of log events per second across microservices and replayed research datasets using Filebeat, Logstash, and Apache Kafka.
 2. **Real-Time Streaming Analytics**: Mines log templates using the Drain algorithm and detects anomalous patterns using PySpark Structured Streaming windowed aggregations ($z$-score statistics).
 3. **Incident Correlation**: Groups cascade anomalies into coherent incidents with root-cause candidate identification stored in Redis and Elasticsearch.
 4. **Grounded RAG Copilot**: Answers engineer queries (*"Why are checkouts failing?"*) with evidence directly cited from underlying log digests and links to Kibana Discover.
