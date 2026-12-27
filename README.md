@@ -10,7 +10,7 @@
 [![Elasticsearch](https://img.shields.io/badge/Elasticsearch-005571?logo=elasticsearch&logoColor=white)](https://www.elastic.co/)
 
 <!-- demo video -->
-[![Watch the LogPilot demo (5 min)](docs/thumbnail.png)](docs/logpilot-demo.mp4)
+[![Watch the LogPilot demo (5 min)](docs/thumbnail.png)]([docs/logpilot-demo.mp4](https://github.com/user-attachments/assets/bb10792f-3f40-44bd-986d-c554f79d232c))
 
 *Click the image to watch the 5-minute demo. The platform is real, the voice is AI-generated.*
 
