@@ -1,0 +1,7 @@
+node_modules/
+/takes/
+public/takes/*.mp4
+public/audio/*.wav
+out/
+public/voice/*
+!public/voice/.gitkeep

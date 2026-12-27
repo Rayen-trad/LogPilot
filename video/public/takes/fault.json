@@ -1,0 +1,17 @@
+{
+ "name": "fault",
+ "duration": 186.975,
+ "startedAt": "2026-12-27T10:58:32.238Z",
+ "events": [
+  {
+   "type": "mark",
+   "label": "stopped",
+   "t": 6.299
+  },
+  {
+   "type": "mark",
+   "label": "started",
+   "t": 36.964000000000006
+  }
+ ]
+}

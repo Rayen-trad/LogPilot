@@ -1,0 +1,12 @@
+{
+ "name": "outage-overview",
+ "duration": 71.894,
+ "startedAt": "2026-12-27T11:12:18.138Z",
+ "events": [
+  {
+   "type": "mark",
+   "label": "inject",
+   "t": 8.102
+  }
+ ]
+}

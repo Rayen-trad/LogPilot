@@ -1,0 +1,8 @@
+{
+ "command": "2026-12-27T11:12:26.455Z injected payment-outage (payments)",
+ "incident": "INC-0084",
+ "origin": "payments",
+ "delay_s": 9.545,
+ "injected": "2026-12-27T11:12:26.455Z",
+ "opened": "2026-12-27T11:12:36Z"
+}

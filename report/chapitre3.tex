@@ -1,0 +1,411 @@
+\section{Introduction}
+In this chapter, we will take a deeper dive into the system itself. We start with the overall architecture, then we follow the path of a log line: where it is produced, how it is collected and parsed, how an anomaly is detected and becomes an incident, and how the copilot uses all of this to answer a question. The chapter ends with the web application, the deployment and the main problems met during the development.
+
+\section{Global Architecture}
+LogPilot is made of small components that each have one responsibility. They don't call each other directly. They only communicate through Kafka, Elasticsearch or Redis, so any of them can be stopped, restarted or replaced without changing the others. The figure below illustrates the architecture.
+
+\begin{figure}[H]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}
+\node[boxgray]   (src)  at (0,0)       {\textbf{Log files}\\{\footnotesize shop and Loghub}};
+\node[box]       (fb)   at (4.4,0)     {\textbf{Filebeat}\\{\footnotesize collection}};
+\node[boxyellow] (raw)  at (8.8,0)     {\textbf{Kafka}\\\texttt{logs.raw}};
+\node[box]       (ls)   at (13.2,0)    {\textbf{Logstash}\\{\footnotesize parsing}};
+\node[boxgreen]  (es)   at (17.6,0)    {\textbf{Elasticsearch}\\{\footnotesize logs, incidents, vectors}};
+\node[boxgray]   (kib)  at (17.6,2.4)  {\textbf{Kibana}\\{\footnotesize exploration}};
+\node[boxyellow] (par)  at (13.2,-2.6) {\textbf{Kafka}\\\texttt{logs.parsed}};
+\node[boxorange] (rag)  at (17.6,-2.6) {\textbf{RAG indexer}\\{\footnotesize digests, embeddings}};
+\node[boxorange] (sp)   at (8.8,-2.6)  {\textbf{Spark}\\{\footnotesize templates, windows, rules}};
+\node[boxyellow] (ano)  at (4.4,-2.6)  {\textbf{Kafka}\\\texttt{anomalies}};
+\node[boxorange] (im)   at (0,-2.6)    {\textbf{Incident manager}\\{\footnotesize correlation, origin}};
+\node[boxgreen]  (red)  at (0,-5.2)    {\textbf{Redis}\\{\footnotesize live state, cache}};
+\node[boxred]    (cop)  at (8.8,-5.2)  {\textbf{Copilot and web app}\\{\footnotesize Flask, React, LLM}};
+\draw[arrow] (src) -- (fb);  \draw[arrow] (fb) -- (raw);  \draw[arrow] (raw) -- (ls);
+\draw[arrow] (ls) -- (es);   \draw[arrow] (ls) -- (par);  \draw[arrow] (es) -- (kib);
+\draw[arrow] (par) -- (sp);  \draw[arrow] (par) -- (rag); \draw[arrow] (rag) -- (es);
+\draw[arrow] (sp) -- (ano);  \draw[arrow] (ano) -- (im);  \draw[arrow] (im) -- (red);
+\draw[arrow] (red) -- node[above, lab]{open incidents, cached answers} (cop);
+\draw[arrow] (es.east) -- ++(0.7,0) |- node[pos=0.75, above, lab]{evidence and history} (cop.east);
+\end{tikzpicture}
+}
+\caption{Global architecture of LogPilot}
+\label{fig:architecture}
+\end{figure}
+
+Two paths are not drawn to keep the figure readable. Spark also publishes its counts per window in the topic \texttt{metrics.windows}, and the incident manager publishes each change of an incident in \texttt{incidents.events}. Logstash writes both of them to Elasticsearch, and the RAG indexer also reads the incident events.
+
+\section{Data Sources}
+
+\subsection{Replayed Datasets}
+The first source is a set of real logs from the Loghub collection \cite{zhu2023loghub}. A replay script reads the old files, replaces the timestamps with the current time and writes the lines at a chosen speed. For the rest of the pipeline, these lines look exactly like live logs. The table below presents the three datasets.
+
+\begin{table}[H]
+\begin{center}
+\begin{tabular}{l|P{4.8cm}|l|P{5cm}}
+\textbf{Dataset} & \textbf{Origin} & \textbf{Size} & \textbf{Use in the project} \\ \hline
+HDFS\_v1 & Hadoop distributed file system & 11.2M lines, 1.47 GB & Throughput tests and detection accuracy (labeled) \\
+OpenSSH & SSH service of a Linux server & 655K lines, 70 MB & Failed logins \\
+Apache & Error log of a web server & 56K lines, 4.9 MB & Web server errors \\
+\end{tabular}
+\caption{Loghub datasets used in the project}
+\label{tab:datasets}
+\end{center}
+\end{table}
+
+\subsection{The Simulated Shop}
+The replayed logs give volume, but we can't break an old Hadoop cluster on demand. For this reason the second source is a small online shop with four Python services. The \texttt{api-gateway} receives the customers, \texttt{orders} creates the orders, \texttt{inventory} reserves the products and \texttt{payments} charges the customer. Locust simulates ten customers who browse the products and place orders all the time.
+
+A script injects failures into this shop. Each failure is a flag in Redis that the services check on every request, so it can be switched on and off at any moment, and the exact time is saved in a file. This time is what allows us to measure the detection delay later.
+
+\begin{table}[H]
+\begin{center}
+\begin{tabular}{l|l|P{9.5cm}}
+\textbf{Scenario} & \textbf{Service} & \textbf{What appears in the logs} \\ \hline
+\texttt{payment-outage} & payments & Provider timeouts, then failed payments in orders and failed checkouts at the gateway \\
+\texttt{db-slowdown} & orders & Slow query warnings and query timeouts \\
+\texttt{memory-leak} & inventory & Heap warnings that go up slowly, then a crash and a restart \\
+\texttt{service-crash} & orders & One fatal line, then ``unreachable'' errors at the gateway \\
+\texttt{faulty-release} & inventory & A version change, then an exception never seen before \\
+\end{tabular}
+\caption{Failure scenarios of the simulated shop}
+\label{tab:scenarios}
+\end{center}
+\end{table}
+
+\section{Ingestion and Parsing}
+
+\subsection{Collection with Filebeat}
+Filebeat watches the log files and sends each new line to the topic \texttt{logs.raw}. It adds the source of the line (HDFS, OpenSSH, Apache or shop), which is used later to choose the parsing rule. The lines are spread over the six partitions one batch after the other, so that every consumer receives a part of the work.
+
+\subsection{Kafka Topics}
+The table below presents the five topics of the pipeline.
+
+\begin{table}[H]
+\begin{center}
+\begin{tabular}{l|l|l|c|l}
+\textbf{Topic} & \textbf{Written by} & \textbf{Read by} & \textbf{Partitions} & \textbf{Retention} \\ \hline
+\texttt{logs.raw} & Filebeat & Logstash & 6 & 24 hours \\
+\texttt{logs.parsed} & Logstash & Spark, RAG indexer & 6 & 24 hours \\
+\texttt{metrics.windows} & Spark & Logstash & 3 & 24 hours \\
+\texttt{anomalies} & Spark & Incident manager & 3 & 7 days \\
+\texttt{incidents.events} & Incident manager & Logstash, RAG indexer & 3 & 7 days \\
+\end{tabular}
+\caption{Kafka topics}
+\label{tab:topics}
+\end{center}
+\end{table}
+
+\subsection{Parsing with Logstash}
+Logstash reads the raw lines and extracts the fields with one pattern per source. The shop line below shows the result of this step:
+
+\begin{center}
+\small\texttt{2026-12-09 12:57:14 ERROR payments Connection to provider timed out after 5000 ms for order 132640}
+\end{center}
+
+\begin{table}[H]
+\begin{center}
+\begin{tabular}{l|l}
+\textbf{Field} & \textbf{Value} \\ \hline
+\texttt{@timestamp} & 2026-12-09T12:57:14.000Z \\
+\texttt{level} & ERROR \\
+\texttt{service} & payments \\
+\texttt{log\_message} & Connection to provider timed out after 5000 ms for order 132640 \\
+\end{tabular}
+\caption{Fields extracted from a log line}
+\label{tab:parsed}
+\end{center}
+\end{table}
+
+The levels are also unified, because Apache writes \texttt{notice} where another service writes \texttt{INFO}. OpenSSH doesn't write any level, so it is deduced from words like ``invalid'' or ``failed''. A line that matches no pattern is kept with the level \texttt{UNKNOWN} instead of being dropped.
+
+The most important detail of this step is the identifier of the document. Logstash computes a SHA-256 hash from the path of the file, the position of the line and its content. If the same line is sent twice after a crash, it gets the same identifier and replaces itself in Elasticsearch. This is the idempotent write explained in chapter \ref{chap:2}, and it is the reason why a restart doesn't create duplicates.
+
+Each parsed event goes to two places. Elasticsearch keeps it in a daily index for the search, and the topic \texttt{logs.parsed} carries it to Spark and to the RAG indexer. This time the messages are keyed by service, so the lines of one service stay in order.
+
+\section{Anomaly Detection with Spark}
+
+\subsection{Learning the Templates}
+A Spark batch job reads a sample of each Loghub dataset and trains one Drain model per service. On HDFS it found 33 templates, while the ground truth contains 29. The models are then frozen. The streaming job only uses them to recognize the lines, because Spark runs several Python processes at the same time and each of them would otherwise learn its own templates with different identifiers.
+
+A line that matches no template gets an identifier computed from its own text. This is useful in itself, since an error that was never seen before is often the sign of a bad release. The shop was deliberately left without a trained model for this reason: its normal traffic only contains INFO lines, so any new error line stands out.
+
+\subsection{Streaming Job}
+The streaming job reads \texttt{logs.parsed} and runs every five seconds. The figure below illustrates its steps.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=0.65cm, every node/.append style={minimum width=8.5cm}]
+\node[boxyellow] (a) {Read \texttt{logs.parsed}};
+\node[box] (b) [below=of a] {Remove duplicates\\{\footnotesize same hash inputs as Logstash, watermark of 2 minutes}};
+\node[box] (c) [below=of b] {Assign a template to each line};
+\node[box] (d) [below=of c] {Count per minute, service, template and level};
+\node[boxgreen] (e) [below=of d] {Compare with the baselines stored in Redis};
+\node[boxred] (f) [below=of e] {Apply the four rules and publish the \texttt{anomalies}};
+\foreach \x/\y in {a/b,b/c,c/d,d/e,e/f} \draw[arrow] (\x) -- (\y);
+\end{tikzpicture}
+\caption{Steps of the streaming detection job}
+\label{fig:detection}
+\end{figure}
+
+The counts are published while the minute is still open. If we waited for the window to close, plus two minutes of watermark, an alert would arrive about three minutes after the failure. Here, the window is checked again every five seconds and a peak can be reported a few seconds after it starts.
+
+\subsection{Detection Rules}
+Four rules are applied to the counts. They all look at WARN, ERROR or FATAL lines only, since the number of INFO lines follows the traffic and says nothing about failures.
+
+\begin{description}\addtolength{\itemsep}{-0.35\baselineskip}
+  \item[\textbullet~\bfseries z-score] \hfill \\
+    The count of a template is at least 3 standard deviations above its baseline. The rule needs at least 10 lines and 5 windows of history, so that it doesn't fire on very small numbers.
+  \item[\textbullet~\bfseries New template] \hfill \\
+    A warning or an error has a template that was never seen. This is the typical sign of a faulty release.
+  \item[\textbullet~\bfseries Error ratio] \hfill \\
+    The share of error lines of a service is 30 points above its usual value.
+  \item[\textbullet~\bfseries Fatal] \hfill \\
+    Any FATAL line is an anomaly. A service that crashes writes this line only once, so a rule based on counts would miss it.
+\end{description}
+
+A window that raised an anomaly is not used to update the baseline. Otherwise a long outage would slowly become the new normal, and the next one would be ignored.
+
+\section{Incident Correlation}
+One failure creates many anomalies in several services. The incident manager is a small Python service that groups them, using a map of the dependencies between the services.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\node[boxred] (gw)  at (0,0)      {\textbf{api-gateway}\\{\footnotesize checkout failed}};
+\node[boxred] (ord) at (5.8,0)      {\textbf{orders}\\{\footnotesize payment failed}};
+\node[boxred, line width=1.6pt, fill=red!28] (pay) at (11.2,1.1) {\textbf{payments}\\{\footnotesize provider timeout}};
+\node[boxgreen] (inv) at (11.2,-1.1) {\textbf{inventory}\\{\footnotesize healthy}};
+\draw[arrow] (gw) -- node[above, lab]{depends on} (ord);
+\draw[arrow] (ord.east) -- (pay.west);
+\draw[arrow] (ord.east) -- (inv.west);
+\node[lab, anchor=south] at (11.2,1.8) {\textbf{probable origin}};
+\end{tikzpicture}
+\caption{Finding the origin of a payment outage with the dependency map}
+\label{fig:dependencies}
+\end{figure}
+
+The manager follows three rules:
+
+\begin{itemize}\addtolength{\itemsep}{-0.35\baselineskip}
+  \item \textbf{Merge:} an anomaly joins an open incident if its service is related to one of the services already inside it, and if the last anomaly is less than 5 minutes old. Otherwise a new incident is opened.
+  \item \textbf{Origin:} the probable origin is the abnormal service whose own dependencies are all healthy. In Figure \ref{fig:dependencies}, orders and the gateway both have an abnormal dependency, so only payments can be the origin.
+  \item \textbf{Close:} the incident closes after 3 minutes without a new anomaly.
+\end{itemize}
+
+The proposal planned to take the earliest abnormal service as the origin. The tests showed that this is not reliable, because all the services become abnormal within the same minute and any of them can be reported first. The position in the dependency map doesn't have this problem.
+
+The state of an open incident is kept in Redis, where the copilot can read it immediately. Each change is also published in Kafka and stored in Elasticsearch as history.
+
+\section{Storage}
+Elasticsearch and Redis share the storage according to how the data is used. Table \ref{tab:storage} summarizes what each one keeps.
+
+\begin{table}[H]
+\begin{center}
+\begin{tabular}{l|P{7.6cm}|l}
+\textbf{Index or key} & \textbf{Content} & \textbf{Kept for} \\ \hline
+\multicolumn{3}{l}{\textit{Elasticsearch}} \\
+\texttt{logs-*} & Every parsed log line, one index per day & 7 days \\
+\texttt{metrics-windows} & Counts per minute with their baseline and z-score & 30 days \\
+\texttt{incidents} & One document per incident & No limit \\
+\texttt{rag-chunks-*} & Texts and vectors for the copilot & 7 days for the digests \\
+\texttt{chat-history} & Conversations with the copilot & No limit \\ \hline
+\multicolumn{3}{l}{\textit{Redis}} \\
+\texttt{incidents:active} & List of the open incidents & While they are open \\
+\texttt{incident:\{id\}} & Current state of an incident & 7 days \\
+\texttt{baseline} & Mean and variance of each template & No limit \\
+\texttt{cache:q:*} & Recent questions and their answers & 5 minutes \\
+\end{tabular}
+\caption{Main data stored in Elasticsearch and Redis}
+\label{tab:storage}
+\end{center}
+\end{table}
+
+The old indices are deleted automatically by the lifecycle policies of Elasticsearch, so the disk usage stays limited even if the platform runs for months.
+
+\section{The RAG Copilot}
+
+\subsection{What Is Indexed}
+The first question was what to put in the vector index. Computing an embedding for every log line is too slow on a laptop, and it would also be useless, because thousands of lines repeat the same template. The RAG indexer builds three kinds of passages instead:
+
+\begin{description}\addtolength{\itemsep}{-0.35\baselineskip}
+  \item[\textbullet~\bfseries Digests] \hfill \\
+    One passage per service, template, level and minute. It contains the number of lines and up to five real examples with their identifiers in Elasticsearch.
+  \item[\textbullet~\bfseries Incidents] \hfill \\
+    One passage per incident with its origin, its services, its times and its anomalies. It is updated when the incident changes.
+  \item[\textbullet~\bfseries Templates] \hfill \\
+    One passage per known template with the first time it was seen and its usual frequency.
+\end{description}
+
+For the digests, only the summary sentence is converted into a vector. The example lines are still stored and given to the model, but they are not embedded. This changed the speed from about 7 to about 150 digests per second.
+
+\subsection{Answering a Question}
+The figure below illustrates the path of a question.
+
+\begin{figure}[H]
+\centering
+\resizebox{0.98\textwidth}{!}{%
+\begin{tikzpicture}
+\node[boxgray]   (q)  at (0,0)       {Question};
+\node[box]       (e)  at (4.2,0)     {Embedding\\{\footnotesize MiniLM}};
+\node[boxgreen]  (c)  at (8.6,0)     {Semantic cache\\{\footnotesize Redis}};
+\node[boxgray]   (h)  at (13.4,0)    {Cached answer};
+\node[boxorange] (r1) at (4.2,-2.8)  {Open incidents\\{\footnotesize Redis}};
+\node[boxorange] (r2) at (8.6,-2.8)  {Error digests of\\these incidents};
+\node[boxorange] (r3) at (13.0,-2.8) {Hybrid search\\{\footnotesize BM25 + kNN + RRF}};
+\node[boxyellow] (p)  at (8.6,-5.2)  {Prompt with the evidence};
+\node[boxred]    (l)  at (13.0,-5.2) {Language model\\{\footnotesize Groq}};
+\node[boxgray]   (a)  at (17.4,-5.2) {Answer with\\citations};
+\draw[arrow] (q) -- (e); \draw[arrow] (e) -- (c);
+\draw[arrow] (c) -- node[above, lab]{hit} (h);
+\draw[thick] (c.south) -- node[right, lab]{miss} (8.6,-1.6);
+\draw[arrow] (8.6,-1.6) -| (r1.north); \draw[arrow] (8.6,-1.6) -- (r2.north); \draw[arrow] (8.6,-1.6) -| (r3.north);
+\draw[arrow] (r1.south) |- (p.west); \draw[arrow] (r2) -- (p);
+\draw[thick] (r3.south) -- (13.0,-3.95); \draw[arrow] (13.0,-3.95) -| ([xshift=1cm]p.north);
+\draw[arrow] (p) -- (l); \draw[arrow] (l) -- (a);
+\end{tikzpicture}
+}
+\caption{Path of a question in the copilot}
+\label{fig:rag}
+\end{figure}
+
+The question is first compared with the recent ones. If a very close question (similarity of 0.95 or more) was answered in the last five minutes and the open incidents are still the same, the saved answer is returned without calling the model.
+
+If there is no such answer, the evidence is collected from three places. The open incidents are always included, because the question of an engineer during a failure is almost always about them. Each incident comes with its error digests, so the model receives real log lines and not only a summary. A hybrid search then adds the passages that are the closest to the question. If the question contains a period such as ``in the last 15 minutes'', the search is limited to it.
+
+\subsection{Instructions Given to the Model}
+The prompt contains strict rules. The model has to answer only from the passages, support each claim with a citation, and write ``The evidence is insufficient'' when the passages don't contain the answer. Each passage has a short name such as \texttt{payments ERROR 12-14 14:40}. With the long technical identifiers used at first, the model shortened them and the links were broken.
+
+The proposal planned to use a Llama model through Groq. Groq has since retired its Llama chat models, so the copilot uses \texttt{openai/gpt-oss-120b} on the same platform.
+
+\section{The Web Application}
+
+\subsection{Overview of the Interface}
+The web application is where an engineer works with LogPilot. It has four pages: the overview of the services, the incidents, the state of the pipeline and the copilot. Its data comes directly from Elasticsearch and Redis through the Flask backend. The use case diagram below summarizes what the user can do.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[usecase/.style={draw, ellipse, minimum width=6.6cm, minimum height=1cm, align=center, font=\small, fill=blue!8}]
+\draw[dashed, rounded corners] (1.6,-7.3) rectangle (10,1.5);
+\node[font=\small\bfseries] at (5.8,1.15) {LogPilot};
+\draw[thick] (-1.5,-2.0) circle (0.25);
+\draw[thick] (-1.5,-2.25) -- (-1.5,-3.05) (-1.95,-2.55) -- (-1.05,-2.55) (-1.5,-3.05) -- (-1.85,-3.65) (-1.5,-3.05) -- (-1.15,-3.65);
+\node[font=\small] at (-1.5,-4.0) {Engineer};
+\node[usecase] (u1) at (5.8,0.2)  {Follow the health of the services};
+\node[usecase] (u2) at (5.8,-1.4) {Consult the incidents};
+\node[usecase] (u3) at (5.8,-3.0) {Ask the copilot a question};
+\node[usecase] (u4) at (5.8,-4.6) {Request an incident summary};
+\node[usecase] (u5) at (5.8,-6.2) {Open the evidence in Kibana};
+\foreach \u in {u1,u2,u3,u4,u5} \draw[thick] (-0.8,-2.8) -- (\u.west);
+\end{tikzpicture}
+\caption{LogPilot: Use Case Diagram}
+\label{fig:usecase}
+\end{figure}
+
+The following screenshots were taken after a payment outage was injected into the shop and then cleared. It was recorded as the incident INC-0081.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.8\textwidth]{overview.png}
+  \caption{LogPilot: Overview page after a payment outage}
+  \label{fig:overview}
+\end{figure}
+
+In Figure \ref{fig:overview}, the outage is visible on the errors of the three services and on the mix of log levels. The curves of the three services have almost the same shape, which shows how each failed payment also becomes a failed order and a failed checkout. A click on a point of this chart opens the copilot with a question about that moment.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.8\textwidth]{incidents.png}
+  \caption{LogPilot: Incidents page with INC-0081}
+  \label{fig:incidents}
+\end{figure}
+
+The incidents page (Figure \ref{fig:incidents}) groups the same outage into one line. The 83 anomalies of the three services became a single incident with \texttt{payments} as its origin. The Summarize button asks the copilot for a report about it.
+
+\subsection{An Answer of the Copilot}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.8\textwidth]{postmortem.png}
+  \caption{LogPilot: Summary of INC-0081 written by the copilot}
+  \label{fig:postmortem}
+\end{figure}
+
+Figure \ref{fig:postmortem} shows the summary of the same incident. The answer is on the left and the evidence on the right. Each number in the text points to a passage, and each passage has a button that opens the exact lines in Kibana. In this way the user can check a statement in two clicks. The sequence diagram below shows the exchanges behind such an answer.
+
+\begin{figure}[H]
+\centering
+\resizebox{0.98\textwidth}{!}{%
+\begin{tikzpicture}[lifeline/.style={dashed, gray}, msg/.style={above, font=\footnotesize}]
+\node[boxgray]   at (0,0)    {User};
+\node[box]       at (4.5,0)  {React};
+\node[boxorange] at (9,0)    {Flask};
+\node[boxgreen]  at (13.5,0) {Redis and\\Elasticsearch};
+\node[boxred]    at (18,0)   {Language model};
+\foreach \x in {0,4.5,9,13.5,18} \draw[lifeline] (\x,-0.6) -- (\x,-9.2);
+\draw[arrow] (0,-1.3) -- node[msg]{Ask a question} (4.5,-1.3);
+\draw[arrow] (4.5,-2.2) -- node[msg]{POST /api/chat} (9,-2.2);
+\draw[arrow] (9,-3.1) -- node[msg]{Look in the cache} (13.5,-3.1);
+\draw[arrow, dashed] (13.5,-3.9) -- node[msg]{Nothing close enough} (9,-3.9);
+\draw[arrow] (9,-4.8) -- node[msg]{Incidents and search} (13.5,-4.8);
+\draw[arrow, dashed] (13.5,-5.6) -- node[msg]{Passages} (9,-5.6);
+\draw[arrow] (9,-6.5) -- node[msg, pos=0.25]{Prompt with evidence} (18,-6.5);
+\draw[arrow, dashed] (18,-7.3) -- node[msg, pos=0.75]{Answer, word by word} (9,-7.3);
+\draw[arrow, dashed] (9,-7.9) -- node[msg]{Stream and sources} (4.5,-7.9);
+\draw[arrow, dashed] (4.5,-8.7) -- node[msg]{Answer with links} (0,-8.7);
+\end{tikzpicture}
+}
+\caption{LogPilot: Sequence Diagram of a question that is not in the cache}
+\label{fig:sequence}
+\end{figure}
+
+\subsection{Monitoring the Pipeline}
+A monitoring tool can also break. The pipeline page (Figure \ref{fig:pipeline}) shows the state of LogPilot itself: documents indexed per minute, freshness, the delay of each Kafka consumer and, lower on the page, the load of the containers. Part of this data comes from Metricbeat.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.8\textwidth]{pipeline.png}
+  \caption{LogPilot: Pipeline page}
+  \label{fig:pipeline}
+\end{figure}
+
+\subsection{Role of Kibana}
+Kibana was the first interface of the project, and it is still used for what it does best, which is free exploration. It has three dashboards for the health of the system, the incidents and the pipeline (Figure \ref{fig:kibana} shows the first one), and its Discover page is where the citations of the copilot lead. The web application is limited to the questions that come up during an incident. Kibana can answer any other question on the same data.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.8\textwidth]{kibana.png}
+  \caption{Kibana dashboard for the health of the system, covering the same outage}
+  \label{fig:kibana}
+\end{figure}
+
+\section{Deployment}
+The whole platform is described in one Docker Compose file and starts with a single command:
+
+\begin{center}
+\texttt{docker compose up -d}
+\end{center}
+
+Sixteen containers run at the same time, and three others only run at the start to create the Kafka topics, the Elasticsearch templates and the Kibana dashboards. Each container has a memory limit so that everything fits in the 12 GB given to Docker. The services wait for each other with health checks, because Logstash can't work before Kafka is ready.
+
+All the ports are open on the local machine only. The key of the language model is stored in a \texttt{.env} file that is never sent to GitHub. The first installation needs one more step, which is to run the batch job that trains the Drain templates.
+
+\section{Problems Encountered}
+\label{sec:problems}
+Several problems only appeared when the full system was running. The most useful ones are presented here with their solution.
+
+\begin{description}\addtolength{\itemsep}{-0.35\baselineskip}
+  \item[\textbullet~\bfseries Four million lines sent again] \hfill \\
+    After a restart of Docker Desktop, Filebeat considered all the files as new and sent about 4 million old lines again. On Windows the files get a new internal number at each restart. Filebeat now recognizes a file by a fingerprint of its first kilobyte.
+  \item[\textbullet~\bfseries False alerts on normal traffic] \hfill \\
+    The z-score rule was first applied to all the levels. Over one week it opened about 13 incidents that were only changes in the number of customers. It is now limited to warnings and errors.
+  \item[\textbullet~\bfseries Failures learned as normal] \hfill \\
+    When the same scenario was repeated, it was no longer detected, because the first failure had increased the baseline. The abnormal windows are now excluded from the learning.
+  \item[\textbullet~\bfseries The wrong service blamed for a crash] \hfill \\
+    A crashed service writes one line and then stays silent, while the gateway writes many errors. The gateway was reported as the origin until the fatal rule was added.
+  \item[\textbullet~\bfseries A cache that never answered] \hfill \\
+    The saved answers were considered outdated each time an incident was updated, and an open incident is updated every few seconds. They are now dropped only when an incident opens, closes, or changes its services or its origin.
+\end{description}
+
+\section{Conclusion}
+Throughout this chapter, we followed a log line from the file where it is written to the answer that cites it. The system is made of simple components, and most of the difficulty was in the connections between them, as the problems above show. In the following chapter, we will measure how this system behaves under load, during failures and in front of real questions.

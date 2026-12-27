@@ -1,0 +1,196 @@
+%% @Author: Ahmad Ben Taleb (template), Rayen Trad (content)
+%% @Class:  PFE ITBS V3.
+
+\documentclass[a4paper, oneside, 12pt, final]{extreport}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{shapes, positioning}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepackage{float}
+\usepackage{array}
+\newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
+\usepackage{tcolorbox}
+\usepackage{amsmath}
+\usepackage[nottoc]{tocbibind}
+
+\parindent 0cm
+\textwidth 18cm
+\textheight 24cm
+\topmargin -0.5cm
+\oddsidemargin -1cm
+
+% set font encoding for PDFLaTeX or XeLaTeX
+\usepackage{ifxetex}
+\ifxetex
+  \usepackage{fontspec}
+\else
+  \usepackage[T1]{fontenc}
+  \usepackage[utf8]{inputenc}
+  \usepackage{lmodern}
+\fi
+
+\providecommand{\keywords}[1]{\textbf{\textit{Mots clés : }} #1}
+\providecommand{\keywordss}[1]{\textbf{\textit{Keywords: }} #1}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% Supervisor name (used on the cover, in
+% chapter 1 and in the acknowledgment)
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\newcommand{\supervisor}{Dalel Ayed}
+
+\newcommand{\reportAuthor}{Rayen \textsc{Trad}}
+\newcommand{\reportSubject}{LogPilot: Real-Time Log Analytics with a RAG Incident Copilot}
+\newcommand{\ITBS}{\\ Ecole Supérieure Privée des Technologies de l'Information et de Management de Nabeul}
+\newcommand{\AU}{\centering \textbf{Année Universitaire 2026-2027}}
+
+\title{\reportSubject}
+\author{Rayen Trad}
+
+% Let several figures share a page with text
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\bottomfraction}{0.8}
+\renewcommand{\textfraction}{0.08}
+\renewcommand{\floatpagefraction}{0.85}
+
+% Shared style of the diagrams
+\tikzset{
+  box/.style={draw, rounded corners, fill=blue!10, minimum width=3.2cm, minimum height=1.1cm, align=center, font=\small},
+  boxgreen/.style={box, fill=green!12},
+  boxorange/.style={box, fill=orange!15},
+  boxred/.style={box, fill=red!10},
+  boxyellow/.style={box, fill=yellow!20},
+  boxgray/.style={box, fill=gray!12},
+  arrow/.style={->, thick},
+  lab/.style={font=\footnotesize, color=black!65, align=center}
+}
+
+\usepackage{xurl}
+\usepackage[hidelinks]{hyperref}
+\hypersetup{pdftitle={LogPilot: Real-Time Log Analytics with a RAG Incident Copilot}, pdfauthor={Rayen Trad}}
+
+\usepackage[acronym,toc,section=chapter]{glossaries}
+\makenoidxglossaries
+\newacronym{bm25}{BM25}{Best Matching 25, a keyword ranking function}
+\newacronym{ewma}{EWMA}{Exponentially Weighted Moving Average}
+\newacronym{hdfs}{HDFS}{Hadoop Distributed File System}
+\newacronym{knn}{kNN}{k-Nearest Neighbors}
+\newacronym{llm}{LLM}{Large Language Model}
+\newacronym{pca}{PCA}{Principal Component Analysis}
+\newacronym{rag}{RAG}{Retrieval-Augmented Generation}
+\newacronym{rrf}{RRF}{Reciprocal Rank Fusion}
+\newacronym{sha}{SHA}{Secure Hash Algorithm}
+\newacronym{ssh}{SSH}{Secure Shell}
+
+\pagenumbering{roman}
+
+\begin{document}
+\thispagestyle{empty}
+\begin{titlepage}
+\begin{center}
+
+\includegraphics[scale=0.20]{embleme.jpg}
+\vspace{0.5cm}
+
+{%
+  \fontsize{9pt}{9pt}\selectfont%
+  \begin{tabular}{c}
+    R\'epublique Tunisienne \\
+    Minist\`ere de l'Enseignement Supérieur et de la Recherche Scientifique   \ITBS{}\\
+  \end{tabular}
+}
+
+\vspace{1cm}
+
+\includegraphics[scale=0.1]{logonoir.png}
+
+\vspace{30pt}
+{\textit{Project carried out as part of the Big Data Frameworks course}}\\
+
+\vspace{10pt}
+{\textbf{\large Master's degree in Data Science}}\\
+
+\vspace{15pt}
+\textbf{\textit{Réalisé par}}\\
+\vspace{10pt}
+{\fontsize{14pt}{14pt}\selectfont\bfseries\Large \reportAuthor\par}
+
+\vspace{15pt}
+\rule{0.5\textwidth}{.4pt}\\
+\vspace{14pt}
+{\fontsize{25pt}{31pt}\selectfont \reportSubject\par}
+\vspace{10pt}
+\rule{0.5\textwidth}{.4pt}
+
+\vspace{35pt}
+\textbf{Encadrant Académique:} \supervisor
+
+\vspace{35pt}
+\textbf{\textit{Project carried out at}}\\
+\vspace{8pt}
+\includegraphics[scale=0.08]{logonoir.png}
+\end{center}
+\vfill
+\AU\\
+\end{titlepage}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% Remerciements
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\input{Accord_depot}
+
+\chapter*{Acknowledgment}
+\thispagestyle{empty}
+
+I would like to express my gratitude to everyone who had an impact on the realization of this project. The support and guidance I received are what made it possible to finish it in ten weeks. \\
+
+I must thank my academic supervisor \supervisor{} for the guidance given throughout the project, and for sharing the reference chatbot application that became the starting point of the copilot. \\
+
+My appreciation also goes to ITBS for giving me the chance to work on this topic, which allowed me to put several big data tools together in a single system instead of studying them one by one.
+
+\input{abstract}
+
+\addtocontents{toc}{\protect\setcounter{tocdepth}{2}}
+\tableofcontents
+\listoffigures
+\listoftables
+\glsaddall
+\printnoidxglossary[type=\acronymtype, title={Acronyms}, nonumberlist]
+
+\cleardoublepage
+\pagenumbering{arabic}
+\setlength{\parskip}{6pt plus 2pt minus 1pt}
+\chapter*{General Introduction}
+\addcontentsline{toc}{chapter}{General Introduction}
+\markboth{GENERAL INTRODUCTION}{}
+\label{chap:general_introduction}
+\input{introduction}
+
+\chapter{General Context of the Project}
+\label{chap:1}
+\input{chapitre1}
+
+\chapter{State of the Art}
+\label{chap:2}
+\input{chapitre2}
+
+\chapter{LogPilot: Design and Implementation}
+\label{chap:3}
+\input{chapitre3}
+
+\chapter{Evaluation and Results}
+\label{chap:4}
+\input{chapitre4}
+
+\chapter*{Conclusion and Perspectives}
+\label{chap:conclusion}
+\markboth{CONCLUSION AND PERSPECTIVES}{}
+\addcontentsline{toc}{chapter}{Conclusion and Perspectives}
+\input{conclusion}
+
+\bibliographystyle{apalike}
+\renewcommand{\bibname}{References}
+\bibliography{Biblio}
+
+\end{document}

@@ -1,0 +1,17 @@
+{
+ "name": "clear",
+ "duration": 202.746,
+ "startedAt": "2026-12-27T11:17:08.437Z",
+ "events": [
+  {
+   "type": "mark",
+   "label": "cleared",
+   "t": 6.476999999999999
+  },
+  {
+   "type": "mark",
+   "label": "closed",
+   "t": 196.731
+  }
+ ]
+}

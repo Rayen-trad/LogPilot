@@ -1,0 +1,184 @@
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% CHAPTER 1                %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Introduction}
+
+In this first chapter, we will be presenting the general framework of the project through identifying its context, main problem and the proposed solution. After that we will be describing the methodology used, the technology stack and the planning adopted.
+
+\section{Academic Context}
+This work was conducted as part of the Data Science Master's program at ITBS, within the scope of the Big Data Frameworks course, under the supervision of \supervisor{}. It was carried out individually over ten weeks, from October 12th to December 18th, 2026.
+
+The project applies the tools seen in the course to a real problem. Instead of using Kafka, Spark or Elasticsearch separately on small exercises, it puts them together in one system where each tool depends on the output of the previous one.
+
+\section{Project Presentation}
+
+\subsection{Problem Statement and Critique of Existing Approaches}
+\label{sec:problem}
+Modern applications are split into several services that call each other. This makes a failure harder to read. If the payment provider of an online shop stops responding, the payment service logs a timeout, the order service logs a failed payment, and the gateway logs a failed request. The same failure appears three times, in three different files, with three different messages. The customer only sees the last one.
+
+Table \ref{tab:existing} summarizes the usual ways to deal with this and what each of them is missing.
+
+\begin{table}[H]
+\begin{center}
+\begin{tabular}{P{4cm}|P{5.5cm}|P{6cm}}
+\textbf{Approach} & \textbf{What it gives} & \textbf{What is missing} \\ \hline
+Searching log files by hand & The exact lines, with all the details & Slow, and the engineer has to know where to look \\ \hline
+Dashboards & Error rates and volumes over time & Shows that something is wrong, not why \\ \hline
+General chatbot & Explanations in plain language & Has never seen the logs, so it can invent an answer \\ \hline
+Elastic's example chatbot & Answers based on indexed documents & Loads a static file once, with no stream and no detection \\
+\end{tabular}
+\caption{Existing approaches and their limits}
+\label{tab:existing}
+\end{center}
+\end{table}
+
+The last line is the closest to what we need. This reference application \cite{elastic_chatbot} already has a chat interface, a retrieval step and a connection to a language model. Its weak point for our case is the ingestion: the documents are loaded one time, before the first question. With logs, the answer to ``what is failing right now?'' depends on lines that were written a few seconds ago.
+
+\subsection{Proposed Solution}
+To solve this problem, we kept the idea of the chatbot and replaced its static ingestion with a continuous big data pipeline. The work was divided into three main steps.
+
+\begin{itemize}\addtolength{\itemsep}{-0.35\baselineskip}
+  \item The first step consists of collecting the logs as a stream, parsing them and storing them in a searchable form.
+  \item After that, we detect the anomalies on this stream and group them into incidents, with a probable origin for each one.
+  \item In the end, we connect the copilot to the live data so that it answers from the incidents and from the real log lines.
+\end{itemize}
+
+Some points were left out of the scope from the beginning. LogPilot explains failures but it does not repair them. It works on logs only, not on traces. User accounts and production-level security are not covered either, since the platform runs on one machine for one user.
+
+\subsection{Targets}
+The project had to be judged on measured results, so the targets in Table \ref{tab:targets} were fixed in the proposal before the implementation started. Chapter \ref{chap:4} compares each of them with what was measured.
+
+\begin{table}[H]
+\begin{center}
+\begin{tabular}{l|P{7cm}|P{4.8cm}}
+\textbf{Area} & \textbf{Metric} & \textbf{Target} \\ \hline
+Throughput & Events per second reaching Elasticsearch & 5,000 or more, sustained \\
+Scaling & Throughput with 1, 2 and 3 consumers & Close to linear \\
+Freshness & Time from the log line to the search result & Under 5 s \\
+Detection accuracy & Precision, recall and F1 on labeled HDFS logs & Compared with a published baseline \\
+Detection delay & Time from the failure to the open incident & Under 90 s \\
+Fault tolerance & Events lost or duplicated after a crash & Zero \\
+Copilot quality & Answers with the right cause and valid evidence & 80\% or more \\
+Copilot speed & Response time & Under 5 s, or under 100 ms from the cache \\
+\end{tabular}
+\caption{Evaluation targets fixed in the project proposal}
+\label{tab:targets}
+\end{center}
+\end{table}
+
+\section{Methodological Study}
+
+\subsection{Classical and Agile Methods}
+Two families of methods are generally compared when a software project starts: the classical sequential approach, with Waterfall as its best known model, and the iterative agile approach.
+
+Waterfall is usually associated with the 1970 paper of Dr.\ Winston W.\ Royce \cite{royce1970waterfall}. The project moves through a fixed sequence of phases, from the requirements to the deployment, and each phase is finished before the next one begins. It gives clear documentation and a predictable calendar, but a problem discovered late means going back through several phases.
+
+Agile methods came as a response to this. The Agile Manifesto \cite{beck2001agile} puts working software before exhaustive documentation, and the ability to change before following a plan. The work is done in short cycles, and each cycle ends with something that can be tested.
+
+\begin{table}[H]
+\begin{center}
+\begin{tabular}{l|P{5.5cm}|P{5.5cm}}
+\textbf{Criterion} & \textbf{Waterfall (Classical)} & \textbf{Agile} \\ \hline
+Structure        & Linear and sequential & Iterative and cyclical \\
+Flexibility      & Low, changes are costly & High, changes are expected \\
+Feedback         & Mostly at the end of the project & After each cycle \\
+Risk detection   & Late, during the tests & Early, inside each iteration \\
+Best suited for  & Stable and well-defined requirements & Requirements that evolve \\
+\end{tabular}
+\caption{Comparison between Waterfall and Agile methodologies}
+\label{tab:waterfall_vs_agile}
+\end{center}
+\end{table}
+
+\subsection{Why an Incremental Approach}
+A streaming pipeline is a chain. If one part doesn't work, nothing after it can be tested. Building each component completely and connecting them only at the end would have been risky, because the integration problems would all appear in the last weeks.
+
+For this reason the project followed an incremental approach. The first goal was a thin version of the whole path: a log line enters on one side and can be searched on the other side. Every week then made one part of this path better, while the rest kept working. Each week also had a test that decided if it was finished. For example, the ingestion was considered done when the same file replayed twice gave exactly the same number of documents, and the incident manager was considered done when a payment outage opened exactly one incident with the payment service as its origin.
+
+This way of working paid off several times, because many problems only appeared when the full chain was running. The false alerts on normal traffic, the baselines that learned the failures and the cache that never answered are all explained in the next chapters, and none of them could be seen by testing a component alone.
+
+\section{Technologies and Development Environment}
+Table \ref{tab:stack} lists the technologies used in the project and the role of each one. They are all open source or free to use, so the project had no cost.
+
+\begin{table}[H]
+\begin{center}
+\begin{tabular}{l|P{11cm}}
+\textbf{Technology} & \textbf{Role in LogPilot} \\ \hline
+Filebeat 8.11 & Follows the log files and sends each new line to Kafka \\
+Apache Kafka & Buffer between all the stages (KRaft mode, one broker) \\
+Logstash 8.11 & Extracts the fields from the raw lines \\
+Apache Spark 3.5 & Streaming detection, and batch jobs for training and evaluation \\
+Drain3 & Turns log lines into templates \\
+Elasticsearch 8.11 & Stores and searches logs, metrics, incidents and vectors \\
+Redis 7.2 & Live state: open incidents, baselines, counters and answer cache \\
+MiniLM (fastembed) & Computes the text embeddings locally on the CPU \\
+Groq (\texttt{gpt-oss-120b}) & Hosted language model that writes the answers \\
+Flask and LangChain & Backend of the copilot \\
+React and TypeScript & Web application \\
+Kibana 8.11, Metricbeat & Exploration of the logs, and monitoring of the pipeline itself \\
+Locust & Simulated customers for the demonstration shop \\
+Docker Compose & Runs all the services on one machine \\
+\end{tabular}
+\caption{Technologies used in the project}
+\label{tab:stack}
+\end{center}
+\end{table}
+
+Python is the main language of the project. It is used for the Spark jobs, the incident manager, the RAG indexer, the simulated shop, the copilot backend and the evaluation scripts. The development was done on Windows 11 with Docker Desktop and Git, and the source code is hosted on GitHub.
+
+\section{Project Planning}
+
+\subsection{Gantt Diagram}
+The Gantt diagram below displays the planned duration of each phase over the ten weeks, with the two milestones M1 and M2.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=1.12cm, y=0.8cm]
+  \foreach \w in {0,...,10} \draw[gray!30] (\w,0.2) -- (\w,-7.2);
+  \foreach \w/\d in {1/{Oct 12},2/{Oct 19},3/{Oct 26},4/{Nov 2},5/{Nov 9},6/{Nov 16},7/{Nov 23},8/{Nov 30},9/{Dec 7},10/{Dec 14}}
+    \node[font=\scriptsize, align=center] at (\w-0.5,0.7) {W\w\\\d};
+  \foreach \i/\s/\e/\n/\c in {1/0/1/{Foundations}/blue!35, 2/1/3/{Ingestion and parsing}/blue!35, 3/3/5/{Streaming detection}/green!40,
+      4/5/6/{Shop and incidents}/green!40, 5/6/8/{RAG copilot}/orange!50, 6/8/9/{Evaluation}/red!35, 7/9/10/{Documentation and defense}/gray!45} {
+    \fill[\c, rounded corners=2pt] (\s+0.04,-\i+0.3) rectangle (\e-0.04,-\i-0.3);
+    \node[anchor=east, font=\small] at (-0.15,-\i) {\n};
+  }
+  \foreach \x/\y/\m in {3/2/M1, 8/5/M2} {
+    \node[draw, diamond, fill=black, inner sep=1.8pt] at (\x,-\y) {};
+    \node[font=\footnotesize\bfseries, anchor=west] at (\x+0.12,-\y) {\m};
+  }
+\end{tikzpicture}
+\caption{Project Gantt Diagram}
+\label{fig:gantt}
+\end{figure}
+
+\subsection{Project Phases}
+
+\begin{description}\addtolength{\itemsep}{-0.35\baselineskip}
+  \item[\textbullet~\bfseries Phase 1: Foundations] \hfill \\
+    Duration: one week. It consisted of preparing the repository, the first Docker Compose file, the Loghub datasets and the replay script that turns old log files into a live stream.
+
+  \item[\textbullet~\bfseries Phase 2: Ingestion and Parsing] \hfill \\
+    Duration: two weeks. Filebeat, Kafka and Logstash were connected, with one parsing rule per log format. Milestone M1 required the logs to be searchable in Kibana and a first copilot to answer over the raw logs.
+
+  \item[\textbullet~\bfseries Phase 3: Streaming Detection] \hfill \\
+    Duration: two weeks. This phase covers the log templates, the Spark streaming job with its detection rules, and the accuracy test on the labeled HDFS data.
+
+  \item[\textbullet~\bfseries Phase 4: Shop and Incidents] \hfill \\
+    Duration: one week. The simulated shop, the load generator, the five failure scenarios and the incident manager were developed.
+
+  \item[\textbullet~\bfseries Phase 5: RAG Copilot] \hfill \\
+    Duration: two weeks. The indexer, the hybrid search, the citations and the semantic cache were added. Milestone M2 required the copilot to explain all five scenarios with real log lines as evidence.
+
+  \item[\textbullet~\bfseries Phase 6: Evaluation] \hfill \\
+    Duration: one week. All the measurements of chapter \ref{chap:4} were done during this phase.
+
+  \item[\textbullet~\bfseries Phase 7: Documentation and Defense] \hfill \\
+    Duration: one week, with this report, the demonstration and the presentation. The web application was also redesigned at the start of this phase.
+\end{description}
+
+In practice the work was less regular than the diagram. The ingestion took longer than expected and M1 was only validated on November 22nd, together with the detection and the incident manager. The delay was recovered after that, since M2 was validated on November 29th, one week before its date, and the evaluation was finished on December 9th.
+
+\section{Conclusion}
+This chapter established the general framework of the project, from its academic context and the limits of the existing approaches to the proposed solution, the targets, the methodology and the planning.
+
+The following chapter presents the theoretical concepts used in the project. It covers stream processing, the analysis of logs with templates and statistics, and the way a language model can answer from documents it was not trained on.

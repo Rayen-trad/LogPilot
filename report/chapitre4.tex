@@ -1,0 +1,232 @@
+\section{Introduction}
+In this chapter, we will present the evaluation of LogPilot. Each target fixed in chapter \ref{chap:1} is compared with what was measured: the throughput and the scaling of the pipeline, the freshness of the data, the detection, the tolerance to failures, and the quality and speed of the copilot. The targets that were not reached are also explained.
+
+\section{Test Conditions}
+All the tests were done on one laptop running Docker Desktop with 12 processor threads and 12 GB of memory. Every component runs on this machine, including the ones that generate the load, which has an effect on some results as we will see. The measurements were made by scripts that are part of the project, and the raw results are saved in the \texttt{evaluation/results} folder of the repository.
+
+\section{Performance of the Pipeline}
+
+\subsection{Throughput}
+To measure the throughput, 2 million HDFS lines were written to a file as fast as possible. A script then counted the documents that reached Elasticsearch every 10 seconds. The first test only includes the ingestion path (Filebeat, Kafka, Logstash and Elasticsearch), with Spark and the RAG indexer paused.
+
+The best result was obtained with one Logstash instance and an Elasticsearch index divided into three shards, which are parts of the index that can be written in parallel. The pipeline indexed 11,076 events per second on average, with a minimum of 8,470 and a maximum of 13,561 over the periods of 10 seconds. This is about twice the target of 5,000.
+
+When Spark and the RAG indexer work at the same time on the same machine, the average falls to about 4,000 events per second, which is below the target. The three groups of components share the same processor. This doesn't create any loss, because Spark and the indexer read from Kafka at their own speed and continue later from where they stopped.
+
+\subsection{Scaling}
+The same test was repeated with one, two and three Logstash instances. With two threads per instance, three instances give six consumers, which is the maximum for the six partitions of \texttt{logs.raw}. It was done with one shard per index, then with three shards, to see if Elasticsearch was the limit.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=13cm, height=7.5cm,
+  ybar, bar width=0.9cm,
+  xlabel={Number of Logstash instances},
+  ylabel={Events per second},
+  ymin=0, ymax=14500,
+  symbolic x coords={1,2,3}, xtick=data,
+  enlarge x limits=0.28,
+  scaled y ticks=false,
+  yticklabel style={/pgf/number format/fixed, /pgf/number format/1000 sep={,}},
+  legend pos=north east, legend cell align=left,
+  ymajorgrids, grid style={dashed, gray!30},
+  nodes near coords, every node near coord/.append style={font=\footnotesize, /pgf/number format/fixed, /pgf/number format/1000 sep={,}},
+]
+\addplot[fill=blue!60] coordinates {(1,9730) (2,9944) (3,8877)};
+\addlegendentry{1 shard}
+\addplot[fill=orange!70] coordinates {(1,11076) (2,6340) (3,5695)};
+\addlegendentry{3 shards}
+\end{axis}
+\end{tikzpicture}
+\caption{Throughput of the ingestion path with 1, 2 and 3 Logstash instances}
+\label{fig:scaling}
+\end{figure}
+
+The target was a gain close to linear, and it was not reached. With one shard the throughput stays around 10,000 events per second. With three shards, one instance is faster than before, but adding more instances makes the result worse. In these last two runs, the 2 million lines were not even finished when the measurement stopped after 250 seconds.
+
+To understand why, we looked at the processor load during the runs with three shards. The machine has 12 threads, so the maximum is 1,200\%.
+
+\begin{table}[H]
+\begin{center}
+\begin{tabular}{c|c|c|c|c}
+\textbf{Instances} & \textbf{Events/s} & \textbf{Total CPU} & \textbf{All Logstash instances} & \textbf{Elasticsearch} \\ \hline
+1 & 11,076 & 611\% & 290\% & 233\% \\
+2 & 6,340 & 984\% & 463\% & 357\% \\
+3 & 5,695 & 1,139\% & 587\% & 357\% \\
+\end{tabular}
+\caption{Processor load during the scaling test with three shards}
+\label{tab:cpu}
+\end{center}
+\end{table}
+
+With three instances the machine is at 95\% of its capacity. The partitions are shared correctly between the consumers, however each new Logstash is a complete Java process that takes processor time from Elasticsearch, Kafka and the others. The limit is then the laptop, before the six partitions. To observe a real gain, the additional consumers have to run on additional machines, which we didn't have for this project. We can't claim that LogPilot scales linearly, only that the work is divided as expected and that the limit on one machine is known.
+
+\subsection{Freshness}
+The freshness is the time between the moment a line is written and the moment it is available in Elasticsearch. It was measured on 1,000 events of the shop under normal load.
+
+\begin{table}[H]
+\begin{center}
+\begin{tabular}{l|c|c}
+\textbf{Configuration of Filebeat} & \textbf{Average} & \textbf{95th percentile} \\ \hline
+Default (checks an idle file every 2 to 10 s) & 2.85 s & 5.81 s \\
+Adjusted (every 0.25 to 1 s) & 1.37 s & 2.27 s \\
+\end{tabular}
+\caption{Time between writing a line and its arrival in Elasticsearch}
+\label{tab:freshness}
+\end{center}
+\end{table}
+
+The first measurement showed that most of the delay came from Filebeat, which waited too long before checking a quiet file. After changing this setting the average was divided by two. The measurement stops when Elasticsearch receives the document. The index is refreshed every second, so up to one more second can pass before the line appears in a search. Even with this second, the result stays under the target of 5 seconds.
+
+\section{Quality of the Detection}
+
+\subsection{Accuracy on Labeled Data}
+The HDFS\_v1 dataset was used to evaluate the detection on logs that we didn't produce ourselves. A Spark batch job reads the 11.2 million lines, groups them by block and applies PCA to the template counts, as explained in section \ref{sec:labeled}. The dataset contains 575,061 blocks and 16,838 of them are abnormal. A simple rule was added for comparison: a block is abnormal if it contains at least one warning or error.
+
+\begin{table}[H]
+\begin{center}
+\begin{tabular}{l|c|c|c}
+\textbf{Method} & \textbf{Precision} & \textbf{Recall} & \textbf{F1 Score} \\ \hline
+PCA on our templates & 0.975 & 0.637 & 0.770 \\
+PCA published by He et al.\ \cite{he2016experience} & 0.98 & 0.67 & 0.79 \\
+Simple rule on the log level & 0.061 & 0.482 & 0.108 \\
+\end{tabular}
+\caption{Detection of abnormal blocks on HDFS\_v1}
+\label{tab:hdfs}
+\end{center}
+\end{table}
+
+Our result is close to the published one, which confirms that the templates produced by the project are good enough for detection. The simple rule shows why they are needed. It raises 126,120 false alarms, since many warnings in HDFS are part of the normal operation, and it still misses half of the real anomalies.
+
+The recall also shows a limit of this method. More than a third of the abnormal blocks are not found, probably because their template counts are too close to those of normal blocks. It should be noted that this test evaluates the templates and the PCA method in batch. The four rules of the streaming job are evaluated with the shop scenarios below.
+
+\subsection{Detection Delay}
+Each of the five scenarios was injected five times in the shop, which gives 25 failures. The delay is the time between the injection and the opening of the incident.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=16.5cm, height=7.5cm,
+  ybar, bar width=1.1cm,
+  ylabel={Delay (seconds)},
+  ymin=0, ymax=102,
+  symbolic x coords={service-crash,payment-outage,faulty-release,db-slowdown,memory-leak},
+  xtick=data, x tick label style={font=\footnotesize},
+  enlarge x limits=0.14,
+  ymajorgrids, grid style={dashed, gray!30},
+  nodes near coords, every node near coord/.append style={font=\small, /pgf/number format/fixed, /pgf/number format/precision=1, /pgf/number format/fixed zerofill},
+  after end axis/.code={
+    \draw[red!75, thick, dashed] (rel axis cs:0,0.8824) -- (rel axis cs:1,0.8824)
+      node[pos=0.13, above, font=\footnotesize, black]{Target: 90 s};
+  },
+]
+\addplot[fill=blue!60] coordinates {(service-crash,7.0) (payment-outage,12.6) (faulty-release,13.1) (db-slowdown,16.6) (memory-leak,60.7)};
+\end{axis}
+\end{tikzpicture}
+\caption{Average detection delay per scenario (5 runs each)}
+\label{fig:delay}
+\end{figure}
+
+The average over the 25 runs is 22 seconds and the slowest detection took 75.8 seconds, so all of them are under the limit of 90 seconds. The memory leak is slower than the others because of the scenario itself. The heap fills up gradually, and the service writes its first warning only 30 seconds after the injection.
+
+\subsection{Origin of the Incidents}
+In the 25 runs, the origin of the incident was the right service every time by the end of the incident. At the moment when the incident opened, it was right in 20 cases out of 25. In the other five, a service that depends on the real origin was reported a few seconds earlier, and the origin was corrected when the next anomaly arrived. An engineer who opens the incident in the first seconds should keep this in mind.
+
+These results come from a shop with four services and a dependency map written by hand. In a bigger system the map would be harder to maintain, and the result could be different.
+
+\section{Fault Tolerance}
+For this test, 200,000 lines were replayed at a constant speed. In the middle of the replay, one component was stopped for 30 seconds and started again. At the end, the number of documents in Elasticsearch was compared with the number of lines.
+
+\begin{table}[H]
+\begin{center}
+\begin{tabular}{l|c|c|c|c}
+\textbf{Stopped component} & \textbf{Lines written} & \textbf{Documents} & \textbf{Lost} & \textbf{Duplicated} \\ \hline
+Logstash & 200,000 & 200,000 & 0 & 0 \\
+Spark    & 200,000 & 200,000 & 0 & 0 \\
+Kafka    & 200,000 & 200,000 & 0 & 0 \\
+\end{tabular}
+\caption{Results of the fault tolerance test}
+\label{tab:fault}
+\end{center}
+\end{table}
+
+Nothing was lost and nothing was duplicated. For Spark, a second check was needed because it doesn't write the log lines itself. The sum of all its counts per minute was also exactly 200,000, so the restart didn't make it forget or count twice any event.
+
+These results are the combination of three mechanisms seen in the previous chapters. Kafka keeps the events while a consumer is down, each consumer continues from its last offset, and the identifiers computed from the content remove the lines that are sent twice. One case is not covered by this test: Kafka runs with one broker, so a loss of its disk would still lose the events that were not processed yet.
+
+\section{Evaluation of the Copilot}
+
+\subsection{Quality of the Answers}
+The questions were written before the test. For each scenario there are two questions that an engineer could ask without knowing the cause, such as ``Why are orders so slow right now?'', and three common ones about the origin, the start time and the summary of the incident. This gives 25 questions, asked while the incidents were open.
+
+An answer is accepted if it fulfills two conditions: it names the right cause, and its citations point to real log lines that support it. A script first checks that the cited lines exist in Elasticsearch, then the answers are reviewed one by one.
+
+\begin{table}[H]
+\begin{center}
+\begin{tabular}{l|c|P{8.6cm}}
+\textbf{Scenario} & \textbf{Accepted} & \textbf{Reason of the rejected answers} \\ \hline
+Payment outage & 5 / 5 & \\
+Service crash & 5 / 5 & \\
+Database slowdown & 4 / 5 & Cites the incident record but no log line \\
+Memory leak & 4 / 5 & Cites the incident record only and doesn't name the heap \\
+Faulty release & 4 / 5 & Names the exception but cites unrelated INFO lines \\ \hline
+\textbf{Total} & \textbf{22 / 25} & \textbf{88\%} \\
+\end{tabular}
+\caption{Answers of the copilot accepted per scenario}
+\label{tab:quality}
+\end{center}
+\end{table}
+
+The result of 88\% is above the target of 80\%. Two of the three rejected answers are for the same question, ``When did the current problem start, and which services are affected?''. The incident record is enough to answer it, so the model didn't look further and gave no log line. The third one comes from a question with a mistake in it. It asked why the stock \textit{lookups} were failing, while only the \textit{reservations} were failing.
+
+This score should be read with some caution. The set is small, and the questions, the scenarios and the review all come from the project itself. A test with engineers who don't know the system would give a more reliable result.
+
+\subsection{Speed of the Answers}
+The speed was measured separately, during a live incident and with some time between the questions.
+
+\begin{table}[H]
+\begin{center}
+\begin{tabular}{l|c|c}
+\textbf{Type of answer} & \textbf{Measured} & \textbf{Target} \\ \hline
+New question, average of 7 & 3.7 s & under 5 s \\
+New question, slowest & 5.8 s & under 5 s \\
+Saved answer, time in the backend & 8 to 37 ms & under 100 ms \\
+Saved answer, seen by the user & 0.07 to 0.17 s & \\
+\end{tabular}
+\caption{Response time of the copilot}
+\label{tab:speed}
+\end{center}
+\end{table}
+
+Five of the seven new questions were answered in less than 5 seconds. The same question asked again was always found in the cache. When it was asked with other words, the cache recognized it in three cases out of five. The limit of 0.95 is strict on purpose, because returning the answer of a different question would be worse than waiting for a new one.
+
+The free plan of Groq is the weak point of this part. When several questions are sent one after the other, the limit of tokens per minute is reached and an answer can take from 15 to 50 seconds. This happened during the quality test. The plan also has a daily limit, which corresponds to about 30 to 35 new answers.
+
+\section{Summary of the Results}
+The table below compares all the targets with the measurements.
+
+\begin{table}[H]
+\begin{center}
+\begin{tabular}{l|P{4.3cm}|P{6cm}|l}
+\textbf{Area} & \textbf{Target} & \textbf{Measured} & \textbf{Result} \\ \hline
+Throughput & 5,000 events/s or more & 11,076 for the ingestion, about 4,000 with everything running & Partial \\
+Scaling & Close to linear & No gain on one machine & Not reached \\
+Freshness & Under 5 s & 1.37 s on average & Reached \\
+Detection accuracy & Compared with a baseline & F1 of 0.770, published 0.79 & Reached \\
+Detection delay & Under 90 s & 22 s on average, 75.8 s at most & Reached \\
+Fault tolerance & Zero lost or duplicated & Zero in the three tests & Reached \\
+Copilot quality & 80\% or more & 88\% (22 of 25) & Reached \\
+Copilot speed & Under 5 s, 100 ms cached & 3.7 s on average, 8 to 37 ms cached & Reached \\
+\end{tabular}
+\caption{Targets and measured results}
+\label{tab:summary}
+\end{center}
+\end{table}
+
+\section{Limits of the Current Version}
+Apart from the scaling, some points of the proposal are missing or were simplified. The detection uses windows of one minute only, while windows of five minutes were also planned. The baselines start empty and need a few minutes of traffic before the z-score and error ratio rules can work. The security of Elasticsearch is disabled, which is acceptable on a closed machine but not on a server. Finally, the automatic tests on GitHub are not in place yet.
+
+\section{Conclusion}
+Throughout this chapter, we compared LogPilot with the targets of the proposal. Six of the eight were reached, the throughput was reached for the ingestion alone, and the scaling was not reached on a single machine. The tests were also useful for the development itself, since the delay of Filebeat, the cache that never answered and the files sent twice were all found while measuring.

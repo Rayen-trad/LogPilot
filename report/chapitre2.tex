@@ -1,0 +1,100 @@
+\section{Introduction}
+In this chapter, we will present the theoretical concepts on which this project was built. We begin with stream processing and the problems that come with it. After that, we look at how free-text logs can be turned into something countable and how an abnormal count is recognized. Finally, we explain Retrieval-Augmented Generation, which is the technique behind the copilot.
+
+\section{From Batch to Stream Processing}
+
+\subsection{Batch and Streaming}
+In batch processing, the data is collected first and processed later, all at once. This is suitable for a monthly report or for training a model on history. In stream processing, each event is handled shortly after it is produced, and the job never really ends. Logs can be treated both ways, but an incident has to be detected while it is happening, which only a stream allows.
+
+The two approaches can also be combined. The Lambda architecture described by Marz and Warren \cite{marz2015bigdata} has a batch layer that works on the full history and a speed layer that covers the most recent data. LogPilot follows the same idea in a simple form: batch jobs learn the log templates and measure the accuracy, while the streaming job reacts to the new events.
+
+\subsection{Message Queues and Apache Kafka}
+In a streaming system the producer and the consumer rarely work at the same speed. If they are directly connected, a slow consumer blocks the producer, and a crash can lose events. Apache Kafka \cite{kafka_docs} solves this by standing between them. It stores the messages on disk in topics, and each topic is divided into partitions.
+
+Two properties of Kafka are used everywhere in this project:
+
+\begin{itemize}\addtolength{\itemsep}{-0.35\baselineskip}
+  \item \textbf{Offsets:} each consumer group remembers its position in every partition. A consumer that stops can start again later from the same position.
+  \item \textbf{Partitions:} inside a group, each partition is read by one consumer only. Adding consumers shares the work, up to the number of partitions.
+\end{itemize}
+
+The second point has a consequence for scaling. A topic with six partitions can't use more than six consumers, whatever the size of the cluster.
+
+\subsection{Event Time, Windows and Watermarks}
+An event has two different times: when it happened and when the system received it. They are never exactly equal, and events can arrive out of order. To count the errors of a given minute correctly, the job has to use the first one, which is called the event time.
+
+Spark Structured Streaming \cite{armbrust2018structured} handles this with windows and watermarks. A window groups the events of a period, one minute in our case. A watermark tells Spark how long it should wait for late events before it forgets a window. It is a compromise, since a long watermark accepts more late events but keeps more state in memory.
+
+\subsection{Delivery Guarantees}
+When a component crashes after processing an event but before saving its position, the event is processed again after the restart. This is called at-least-once delivery: nothing is lost, but there can be duplicates.
+
+A common way to remove the effect of these duplicates is to make the writes idempotent, which means that writing the same event twice gives the same result as writing it once. If the identifier of a document is computed from the event itself, the second write replaces the first one. This is the method used in LogPilot.
+
+\section{Log Analysis and Anomaly Detection}
+
+\subsection{Log Templates and the Drain Algorithm}
+A log line is a text written by a developer with some values inside it. The two lines below are different strings, but they come from the same instruction in the code:
+
+\begin{center}
+\texttt{Connection to provider timed out after 5000 ms for order 132640}\\
+\texttt{Connection to provider timed out after 5000 ms for order 138707}
+\end{center}
+
+Replacing the values with a marker gives one template for both of them:
+
+\begin{center}
+\texttt{Connection to provider timed out after <NUM> ms for order <NUM>}
+\end{center}
+
+This changes millions of different lines into a short list of event types that can be counted. Drain \cite{he2017drain} is one of the known algorithms for this task. It places the lines in a tree with a fixed depth, first by their number of words and then by their first words, so a new line is only compared with a small group of templates. This makes it fast enough to run on a stream.
+
+\subsection{Baselines and z-score}
+Once the lines are templates, a failure usually shows up as a count that is not normal. To say that a count is not normal, we need to know what the usual value is. A fixed threshold is hard to choose, because one error per minute can be normal for one service and alarming for another.
+
+The Exponentially Weighted Moving Average (EWMA) learns this usual value from the stream. After each window with a count $x$, the mean $\mu$ and the variance $\sigma^2$ are updated with a factor $\alpha$:
+
+\begin{equation}
+\mu \leftarrow \mu + \alpha\,(x - \mu)
+\qquad
+\sigma^2 \leftarrow (1-\alpha)\left(\sigma^2 + \alpha\,(x-\mu)^2\right)
+\end{equation}
+
+In the second formula, $\mu$ is the mean before the update. Recent windows weigh more than old ones, and only a few numbers have to be stored for each template. The z-score then tells how far a new count is from the usual value:
+
+\begin{equation}
+z = \frac{x - \mu}{\sigma}
+\end{equation}
+
+\subsection{Evaluation on Labeled Logs}
+\label{sec:labeled}
+To know if a detection method works, we need logs where the real anomalies are known. The Loghub collection \cite{zhu2023loghub} gathers public log datasets for this kind of research. Its HDFS\_v1 dataset is labeled: every block of the file system is marked as normal or abnormal.
+
+Xu et al.\ \cite{xu2009mining} studied this problem with Principal Component Analysis (PCA). Each block becomes a vector that contains the count of each template, and PCA learns the directions that explain most of the normal variation. A block that is far from this normal space is considered abnormal. He et al.\ \cite{he2016experience} later compared several methods on the same data, including this one, and their published results are used as our point of comparison.
+
+Three metrics are used for the comparison. Precision is the share of the reported anomalies that are real. Recall is the share of the real anomalies that were found. The F1 score combines the two. Accuracy alone would be misleading here, because only about 3\% of the blocks are abnormal and a method that reports nothing would still be right 97\% of the time.
+
+\section{Retrieval-Augmented Generation}
+
+\subsection{Principle}
+A large language model only knows the text it was trained on. When it is asked about something else, it can produce an answer that sounds right and is false. Retrieval-Augmented Generation (RAG) \cite{lewis2020rag} reduces this risk by adding a search step before the answer. The documents related to the question are retrieved first, then given to the model as context, and the model writes its answer from them.
+
+For logs this has two advantages. The model doesn't need to be trained again when new logs arrive, and each statement in the answer can be linked to the document it came from. An engineer can then verify the answer instead of trusting it.
+
+\subsection{Embeddings and Vector Search}
+To search by meaning, the texts are converted into vectors called embeddings, where two texts with close meanings have close vectors. Sentence-BERT \cite{reimers2019sbert} showed how to compute such vectors for whole sentences, and MiniLM \cite{wang2020minilm} is a compressed model that gives a good result with a small size. The model used in this project, \texttt{all-MiniLM-L6-v2}, belongs to this family. It gives vectors of 384 values and runs on a normal processor.
+
+The search then looks for the $k$ nearest neighbors (kNN) of the question in the vector space.
+
+\subsection{Hybrid Search}
+Vector search understands that ``customers can't pay'' is close to ``payment failed''. It is less reliable with exact names such as \texttt{INC-0081} or \texttt{NullPointerException}. Keyword search has the opposite behavior. BM25 \cite{robertson2009bm25} ranks the documents by the words they share with the question, so it is strong on exact terms and weak on synonyms.
+
+Hybrid search runs both and merges the two rankings. Their scores can't be added directly because they don't have the same scale. Reciprocal Rank Fusion (RRF) \cite{cormack2009rrf} avoids this problem by using only the position of each document $d$ in each ranking:
+
+\begin{equation}
+\mathrm{RRF}(d) = \sum_{r \in \{\mathrm{BM25},\,\mathrm{kNN}\}} \frac{1}{60 + \mathrm{rank}_r(d)}
+\end{equation}
+
+A document that appears in both lists goes up, and a document found by only one method can still be kept.
+
+\section{Conclusion}
+In this chapter, we presented the concepts that LogPilot relies on: a partitioned queue between the stages, windows computed on the event time, templates and baselines to recognize an abnormal count, and hybrid retrieval to give a language model the right evidence. In the following chapter, we will move to the practical side of the project and see how these concepts were put together.

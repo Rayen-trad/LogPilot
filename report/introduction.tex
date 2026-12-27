@@ -1,0 +1,15 @@
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% GENERAL INTRODUCTION     %
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+Every application writes logs, and the volume grows quickly. The HDFS dataset used in this project comes from a single Hadoop system and already holds 11.2 million lines \cite{zhu2023loghub}. When something breaks in production, the explanation is usually somewhere in those lines, but it has to be found first. An engineer opens the logs of one service, sees an error that points to another service, opens the logs of that one, and repeats the same thing until the first failure shows up. During that time the customers are still seeing error pages.
+
+Two kinds of tools are commonly used to help with this. Dashboards show that something is wrong, for example an error rate that went up, but they rarely show why. Chatbots based on large language models can explain things in plain language, however they have never seen the logs of the company, so a question like ``Why are checkouts failing right now?'' gives a generic or invented answer.
+
+The starting point of this project is a chatbot application published by Elastic \cite{elastic_chatbot}, which answers questions from documents stored in Elasticsearch. It works well for documents that don't change: a file is loaded once, indexed, and then queried. Logs are the opposite case. They arrive all the time, they lose their value after a few minutes, and there are too many of them to index in the same way.
+
+The objective of this project is divided into three parts. The first part consists of building a streaming pipeline that collects, parses and indexes logs from several sources continuously, without losing or duplicating events. The second part focuses on detecting abnormal behavior on this stream and grouping the anomalies of dependent services into one incident with a probable origin. The final part is a copilot that answers questions about these incidents in plain language and cites the log lines behind each answer. All of it is accessible from one web application called LogPilot.
+
+Since this is a big data project, building the system was only half of the work. The other half was measuring it: how many events per second it can take, how fresh the data is, how long it takes to detect a failure, and what happens when a component is killed in the middle of the work.
+
+This report is organized into four chapters. The first chapter presents the general project framework, including the problem, the proposed solution, the methodology, the technologies and the planning adopted. The second chapter covers the theoretical concepts behind the project: stream processing, log analysis and Retrieval-Augmented Generation. The third chapter explains the design and the implementation of LogPilot, from the log files to the web application. The fourth and final chapter presents the evaluation, with the targets that were reached and the ones that were not.
