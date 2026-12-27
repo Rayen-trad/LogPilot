@@ -110,8 +110,10 @@ logpilot/
 - **Groq API Key** (free tier available at [console.groq.com](https://console.groq.com/)) or local **Ollama**
 
 ### 2. Configuration
-Copy the template environment file and set your credentials:
+Clone the project, copy the template environment file and set your credentials:
 ```bash
+git clone https://github.com/Rayen-trad/LogPilot.git
+cd LogPilot
 cp .env.example .env
 ```
 Update `.env` with your `GROQ_API_KEY` (or set `LLM_PROVIDER=ollama`).
@@ -131,8 +133,14 @@ Verify that all essential services are healthy:
 - **Kibana**: [http://localhost:5601](http://localhost:5601)
 - **Copilot (UI + API)**: [http://localhost:4000](http://localhost:4000)
 
-### 4. Train Templates & Run Detection
-The streaming detector (`spark` service) needs Drain templates trained once by the batch job:
+**Try it:** the demo shop starts with its own traffic, no dataset needed. Give it about 15 minutes to learn what normal looks like, then break the payments and watch the dashboard on port 4000:
+```bash
+docker compose exec api-gateway python /app/chaos/chaos.py payment-outage
+docker compose exec api-gateway python /app/chaos/chaos.py clear
+```
+
+### 4. Train Templates on Loghub (optional)
+Only needed for the HDFS, OpenSSH and Apache experiments. The datasets are not in this repository: download them from [Loghub](https://github.com/logpai/loghub) to `data/loghub/HDFS_v1/HDFS.log`, `data/loghub/SSH/SSH.log` and `data/loghub/Apache/Apache.log`, then train the Drain templates once:
 ```bash
 docker compose run --rm spark spark-submit /app/batch/train_templates.py
 docker compose restart spark
